@@ -16,7 +16,7 @@ from .db_models import UserRecord
 
 _password_hash = PasswordHash.recommended()
 _bearer = HTTPBearer(auto_error=False)
-_EMAIL_RE = re.compile(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class AuthStore:
