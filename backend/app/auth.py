@@ -90,12 +90,17 @@ def verify_password(password: str, password_digest: str) -> bool:
     return _password_hash.verify(password, password_digest)
 
 
-def create_access_token(user: dict) -> tuple[str, int]:
-    if len(settings.auth_secret_key) < 32:
+def ensure_auth_secret():
+    secret = settings.auth_secret_key
+    if len(secret) < 32 or secret.lower().startswith("replace-with"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication is not configured: set AUTH_SECRET_KEY to a random value of at least 32 characters.",
+            detail="Authentication is not configured: set AUTH_SECRET_KEY to a unique random value of at least 32 characters.",
         )
+
+
+def create_access_token(user: dict) -> tuple[str, int]:
+    ensure_auth_secret()
     expires_in = settings.auth_token_expire_minutes * 60
     now = datetime.now(timezone.utc)
     payload = {
@@ -126,11 +131,7 @@ def get_current_user(
         detail="Authentication required",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    if len(settings.auth_secret_key) < 32:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication is not configured",
-        )
+    ensure_auth_secret()
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise unauthorized
     try:
