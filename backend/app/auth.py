@@ -1,82 +1,62 @@
 import re
-import sqlite3
-import uuid
-from contextlib import contextmanager
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 
 from .config import settings
-
+from .db import Base
+from .db_models import UserRecord
 
 _password_hash = PasswordHash.recommended()
 _bearer = HTTPBearer(auto_error=False)
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 
 class AuthStore:
-    """SQLite identity store for the initial authentication milestone."""
+    """SQLAlchemy-backed identity store; supports SQLite locally and PostgreSQL in production."""
 
-    def __init__(self, database_path: str):
-        self.database_path = database_path
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                    password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-
-    @contextmanager
-    def _connect(self):
-        connection = sqlite3.connect(self.database_path, timeout=10)
-        connection.row_factory = sqlite3.Row
-        try:
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+    def __init__(self, database_url: str):
+        if "://" not in database_url:
+            database_url = f"sqlite:///{Path(database_url).resolve().as_posix()}"
+        options = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {"pool_pre_ping": True}
+        self.engine = create_engine(database_url, **options)
+        self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
+        Base.metadata.create_all(self.engine, tables=[UserRecord.__table__])
 
     def create_user(self, email: str, password: str):
-        user_id = str(uuid.uuid4())
-        created_at = datetime.now(timezone.utc).isoformat()
-        password_digest = _password_hash.hash(password)
+        user = UserRecord(email=email, password_hash=_password_hash.hash(password))
         try:
-            with self._connect() as connection:
-                connection.execute(
-                    "INSERT INTO users(id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
-                    (user_id, email, password_digest, created_at),
-                )
-        except sqlite3.IntegrityError:
+            with self.sessions.begin() as session:
+                session.add(user)
+                session.flush()
+                result = {"id": user.id, "email": user.email, "created_at": user.created_at.isoformat()}
+        except IntegrityError:
             return None
-        return self.get_user_by_id(user_id)
+        return result
 
     def get_user_by_email(self, email: str):
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email,)
-            ).fetchone()
-        return dict(row) if row else None
+        with self.sessions() as session:
+            user = session.scalar(select(UserRecord).where(UserRecord.email == email))
+            if user is None:
+                return None
+            return {"id": user.id, "email": user.email, "password_hash": user.password_hash, "created_at": user.created_at.isoformat()}
 
     def get_user_by_id(self, user_id: str):
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT id, email, created_at FROM users WHERE id = ?", (user_id,)
-            ).fetchone()
-        return dict(row) if row else None
+        with self.sessions() as session:
+            user = session.get(UserRecord, user_id)
+            if user is None:
+                return None
+            return {"id": user.id, "email": user.email, "created_at": user.created_at.isoformat()}
 
 
-auth_store = AuthStore(settings.database_path)
+auth_store = AuthStore(settings.database_url)
 
 
 def validate_email(email: str) -> str:
@@ -103,29 +83,17 @@ def create_access_token(user: dict) -> tuple[str, int]:
     ensure_auth_secret()
     expires_in = settings.auth_token_expire_minutes * 60
     now = datetime.now(timezone.utc)
-    payload = {
-        "sub": user["id"],
-        "email": user["email"],
-        "iat": now,
-        "exp": now + timedelta(seconds=expires_in),
-    }
+    payload = {"sub": user["id"], "email": user["email"], "iat": now, "exp": now + timedelta(seconds=expires_in)}
     token = jwt.encode(payload, settings.auth_secret_key, algorithm="HS256")
     return token, expires_in
 
 
 def issue_token_response(user: dict):
     token, expires_in = create_access_token(user)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "expires_in": expires_in,
-        "user": user,
-    }
+    return {"access_token": token, "token_type": "bearer", "expires_in": expires_in, "user": user}
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-):
+def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)):
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required",
@@ -135,12 +103,7 @@ def get_current_user(
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise unauthorized
     try:
-        payload = jwt.decode(
-            credentials.credentials,
-            settings.auth_secret_key,
-            algorithms=["HS256"],
-            options={"require": ["sub", "exp"]},
-        )
+        payload = jwt.decode(credentials.credentials, settings.auth_secret_key, algorithms=["HS256"], options={"require": ["sub", "exp"]})
         user = auth_store.get_user_by_id(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, TypeError):
         raise unauthorized
