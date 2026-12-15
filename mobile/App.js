@@ -158,7 +158,7 @@ export default function App() {
           <Pressable disabled={busy} onPress={() => action('/bot/stop')} style={[s.btn,s.secondary]}><Text style={s.btnText}>■ Стоп</Text></Pressable>
         </View>
         <Text style={s.section}>Новые токены Solana</Text>
-        {pairs.slice(0,15).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol} · {p.name}</Text><Text style={s.muted}>AI Score {p.score} · Liquidity {money(p.liquidity_usd)}</Text></View><Text style={s.price}>{money(p.price_usd)}</Text></View>)}
+        {pairs.slice(0,15).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol} · {p.name}</Text><Text style={s.muted}>Composite score {p.score} · Liquidity {money(p.liquidity_usd)}</Text></View><Text style={s.price}>{money(p.price_usd)}</Text></View>)}
         <Text style={s.section}>Открытые позиции</Text>
         {(dash?.positions || []).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol}</Text><Text style={s.muted}>Вход {money(p.entry_price)}</Text></View><Text style={s.price}>{money(p.current_price * p.quantity)}</Text></View>)}
         {error ? <Text style={s.error}>{error}</Text> : null}
