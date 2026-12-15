@@ -250,3 +250,29 @@ def test_telegram_login_code_is_one_time(tmp_path, monkeypatch):
         assert second.status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+def test_paper_engine_skips_hard_blocked_token(tmp_path):
+    from types import SimpleNamespace
+    from sqlalchemy import select
+    from app.auth import AuthStore
+    from app.db_models import Portfolio
+    from app.portfolio_engine import process_paper_tick, dashboard_for_user
+
+    store = AuthStore(str(tmp_path / "blocked-token.db"))
+    user = store.create_user("blocked@example.com", "blocked-password-long")
+    with store.sessions() as db:
+        portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == user["id"]))
+        portfolio.is_running = True
+        db.commit()
+        risky_pair = SimpleNamespace(
+            address="risky-mint", symbol="RISK", price_usd=1.0,
+            liquidity_usd=50000, volume_24h_usd=20000, score=95,
+            risk_blocked=True, rugcheck_score=5, holder_data_available=True,
+            mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+        )
+        notifications = process_paper_tick(db, [risky_pair])
+        dashboard = dashboard_for_user(db, user["id"])
+        assert notifications == []
+        assert dashboard["positions"] == []
+        assert dashboard["balance_usd"] == 50
