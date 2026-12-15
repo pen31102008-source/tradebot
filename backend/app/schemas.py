@@ -17,3 +17,7 @@ class PublicUser(BaseModel):
     id: str
     email: str
     created_at: str
+
+
+class TelegramCode(BaseModel):
+    code: str = Field(min_length=6, max_length=64)
