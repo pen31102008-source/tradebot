@@ -107,3 +107,35 @@ def test_tenant_schema_has_user_scoped_foreign_keys(tmp_path):
     position_fks = inspector.get_foreign_keys("positions")
     assert any(fk["referred_table"] == "portfolios" for fk in position_fks)
     engine.dispose()
+
+def test_two_users_get_separate_paper_portfolios(tmp_path):
+    from types import SimpleNamespace
+    from sqlalchemy import select
+    from app.auth import AuthStore
+    from app.db_models import Portfolio, Position
+    from app.portfolio_engine import process_paper_tick, dashboard_for_user
+
+    store = AuthStore(str(tmp_path / "multi-user.db"))
+    first = store.create_user("first@example.com", "first-password-long")
+    second = store.create_user("second@example.com", "second-password-long")
+    with store.sessions() as db:
+        portfolios = db.scalars(select(Portfolio).order_by(Portfolio.user_id)).all()
+        assert len(portfolios) == 2
+        for portfolio in portfolios:
+            portfolio.is_running = True
+        db.commit()
+
+    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90)
+    with store.sessions() as db:
+        notifications = process_paper_tick(db, [pair])
+        assert len([n for n in notifications if n[1] == "trade_opened"]) == 2
+        first_dash = dashboard_for_user(db, first["id"])
+        second_dash = dashboard_for_user(db, second["id"])
+        assert first_dash["balance_usd"] == 47.5
+        assert second_dash["balance_usd"] == 47.5
+        assert len(first_dash["positions"]) == 1
+        assert len(second_dash["positions"]) == 1
+        first_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == first["id"]))
+        second_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == second["id"]))
+        assert first_portfolio.id != second_portfolio.id
+        assert first_portfolio.cash_balance_usd == second_portfolio.cash_balance_usd
