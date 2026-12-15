@@ -1,12 +1,14 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth import auth_store, get_current_user, issue_token_response
 from .config import settings
 from .engine import PaperEngine
 from .market import discover_solana_pairs
+from .schemas import Credentials
 
 
 engine = PaperEngine()
@@ -47,9 +49,43 @@ def health():
     return {"ok": True, "mode": "PAPER", "live_trading_enabled": False}
 
 
+@app.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(credentials: Credentials):
+    user = auth_store.create_user(credentials.email, credentials.password)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        )
+    return issue_token_response(user)
+
+
+@app.post("/auth/login")
+def login(credentials: Credentials):
+    user_record = auth_store.get_user_by_email(credentials.email)
+    if user_record is None or not __import__("pwdlib").PasswordHash.recommended().verify(
+        credentials.password, user_record["password_hash"]
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = {key: user_record[key] for key in ("id", "email", "created_at")}
+    return issue_token_response(user)
+
+
+@app.get("/auth/me")
+def me(user: dict = Depends(get_current_user)):
+    return user
+
+
 @app.get("/dashboard")
-def dashboard():
-    return engine.dashboard()
+def dashboard(user: dict = Depends(get_current_user)):
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="User-isolated trading accounts are not ready yet; trading controls are temporarily disabled.",
+    )
 
 
 @app.get("/market")
@@ -58,19 +94,23 @@ def market():
 
 
 @app.post("/bot/start")
-def start():
-    engine.start()
-    return engine.dashboard()
+def start(user: dict = Depends(get_current_user)):
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Trading is disabled until per-user portfolios and permissions are implemented.",
+    )
 
 
 @app.post("/bot/stop")
-def stop():
-    engine.stop()
-    return engine.dashboard()
+def stop(user: dict = Depends(get_current_user)):
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Trading is disabled until per-user portfolios and permissions are implemented.",
+    )
 
 
 @app.get("/settings")
-def get_settings():
+def get_settings(user: dict = Depends(get_current_user)):
     return {
         "network": "Solana",
         "mode": "PAPER",
