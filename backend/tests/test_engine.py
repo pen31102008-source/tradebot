@@ -64,6 +64,18 @@ def test_invalid_email_is_rejected_as_validation_error():
     assert response.status_code == 422
 
 
+def test_auth_refuses_missing_signing_secret(monkeypatch):
+    from app.config import settings
+    from app.main import app
+
+    monkeypatch.setattr(settings, "auth_secret_key", "")
+    response = TestClient(app).post(
+        "/auth/register",
+        json={"email": "new@example.com", "password": "correct-horse-battery-staple"},
+    )
+    assert response.status_code == 503
+
+
 def test_private_profile_requires_bearer_token():
     from app.main import app
 
