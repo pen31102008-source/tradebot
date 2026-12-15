@@ -18,5 +18,6 @@ class Pair(BaseModel):
     mint_authority_active: bool | None = None
     freeze_authority_active: bool | None = None
     holder_data_available: bool = False
+    risk_blocked: bool = False
     score_details: dict[str, float | None] = Field(default_factory=dict)
     risk_flags: list[str] = Field(default_factory=list)
