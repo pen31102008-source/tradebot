@@ -85,6 +85,8 @@ class TelegramLink(Base):
     linking_code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     linking_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    login_code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    login_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 class NotificationPreferences(Base):
     __tablename__ = "notification_preferences"
