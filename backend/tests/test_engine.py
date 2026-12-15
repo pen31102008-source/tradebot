@@ -139,3 +139,34 @@ def test_two_users_get_separate_paper_portfolios(tmp_path):
         second_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == second["id"]))
         assert first_portfolio.id != second_portfolio.id
         assert first_portfolio.cash_balance_usd == second_portfolio.cash_balance_usd
+
+
+def test_composite_score_uses_rugcheck_holder_and_authority_signals():
+    from app.market import _apply_rugcheck
+    from app.models import Pair
+
+    pair = Pair(address="mint", symbol="TST", name="Test", price_usd=1, score=55)
+    report = {
+        "score_normalised": 20,
+        "lpLockedPct": 10,
+        "mintAuthority": "active-authority",
+        "freezeAuthority": None,
+        "topHolders": [{"pct": 30}, {"pct": 20}, {"pct": 10}, {"pct": 5}],
+        "risks": [{"name": "Mutable metadata", "level": "warn"}],
+    }
+    _apply_rugcheck(pair, report)
+    assert pair.rugcheck_score == 20
+    assert pair.top10_holder_pct == 65
+    assert pair.holder_data_available is True
+    assert pair.mint_authority_active is True
+    assert pair.freeze_authority_active is False
+    assert "high top 10 holder concentration" in pair.risk_flags
+    assert "mint authority is active" in pair.risk_flags
+
+
+def test_composite_score_is_bounded_by_discovery_pipeline():
+    from app.market import _base_score
+    from app.models import Pair
+
+    pair = Pair(address="mint", symbol="TST", name="Test", price_usd=1, liquidity_usd=50000, volume_24h_usd=200000, token_age_hours=48, change_24h_pct=10)
+    assert _base_score(pair) == 55
