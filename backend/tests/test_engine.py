@@ -54,6 +54,16 @@ def test_auth_register_login_and_me(tmp_path, monkeypatch):
     assert profile.json()["email"] == "trader@example.com"
 
 
+def test_invalid_email_is_rejected_as_validation_error():
+    from app.main import app
+
+    response = TestClient(app).post(
+        "/auth/register",
+        json={"email": "not-an-email", "password": "correct-horse-battery-staple"},
+    )
+    assert response.status_code == 422
+
+
 def test_private_profile_requires_bearer_token():
     from app.main import app
 
