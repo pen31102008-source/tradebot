@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 class Pair(BaseModel):
     address: str
@@ -8,6 +8,15 @@ class Pair(BaseModel):
     liquidity_usd: float = 0
     volume_24h_usd: float = 0
     change_1h_pct: float = 0
+    change_24h_pct: float = 0
+    token_age_hours: float | None = None
     pair_url: str | None = None
     score: float = 0
-    risk_flags: list[str] = []
+    rugcheck_score: int | None = None
+    top10_holder_pct: float | None = None
+    lp_locked_pct: float | None = None
+    mint_authority_active: bool | None = None
+    freeze_authority_active: bool | None = None
+    holder_data_available: bool = False
+    score_details: dict[str, float | None] = Field(default_factory=dict)
+    risk_flags: list[str] = Field(default_factory=list)
