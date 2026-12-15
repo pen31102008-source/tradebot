@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -17,11 +18,7 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class AuthStore:
-    """Small SQLite-backed identity store for the initial auth milestone.
-
-    The schema is intentionally isolated so it can be migrated to PostgreSQL
-    with the rest of the application in the next database milestone.
-    """
+    """SQLite identity store for the initial authentication milestone."""
 
     def __init__(self, database_path: str):
         self.database_path = database_path
@@ -37,10 +34,18 @@ class AuthStore:
                 """
             )
 
+    @contextmanager
     def _connect(self):
         connection = sqlite3.connect(self.database_path, timeout=10)
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def create_user(self, email: str, password: str):
         user_id = str(uuid.uuid4())
@@ -82,6 +87,10 @@ def validate_email(email: str) -> str:
             detail="Enter a valid email address",
         )
     return normalized
+
+
+def verify_password(password: str, password_digest: str) -> bool:
+    return _password_hash.verify(password, password_digest)
 
 
 def create_access_token(user: dict) -> tuple[str, int]:
