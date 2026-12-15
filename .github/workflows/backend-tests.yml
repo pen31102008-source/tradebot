@@ -1,4 +1,4 @@
-name: Backend tests
+name: Backend and mobile checks
 
 on:
   pull_request:
@@ -7,7 +7,7 @@ on:
     branches: [main, "feat/**"]
 
 jobs:
-  pytest:
+  backend:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -22,6 +22,25 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install httpx
-      - name: Run tests
+      - name: Verify database migration
+        working-directory: backend
+        run: DATABASE_URL=sqlite:///./ci-migrations.db PYTHONPATH=. alembic upgrade head
+      - name: Run backend tests
         working-directory: backend
         run: PYTHONPATH=. pytest -q
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm install --no-audit --no-fund
+      - name: Bundle Expo app
+        working-directory: mobile
+        run: npx expo export --platform ios --output-dir /tmp/tradebot-expo-export
