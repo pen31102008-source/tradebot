@@ -15,7 +15,8 @@ def _event(db: Session, portfolio_id: str, kind: str, message: str, token_addres
     db.add(TradeEvent(portfolio_id=portfolio_id, kind=kind, message=message, token_address=token_address, amount_usd=amount))
 
 
-def process_paper_tick(db: Session, pairs: list) -> None:
+def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
+    notifications = []
     by_address = {pair.address: pair for pair in pairs}
     portfolios = db.scalars(select(Portfolio).where(Portfolio.is_running.is_(True))).all()
     for portfolio in portfolios:
@@ -36,7 +37,9 @@ def process_paper_tick(db: Session, pairs: list) -> None:
                 portfolio.cash_balance_usd = _d(portfolio.cash_balance_usd) + proceeds
                 position.status = "CLOSED"
                 position.closed_at = datetime.now(timezone.utc)
-                _event(db, portfolio.id, "trade", f"Paper exit {position.symbol}", position.token_address, proceeds)
+                message = f"Paper exit {position.symbol}"
+                _event(db, portfolio.id, "trade", message, position.token_address, proceeds)
+                notifications.append((portfolio.user_id, "trade_closed", message))
         db.flush()
         open_positions = db.scalars(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN")).all()
         equity = _d(portfolio.cash_balance_usd) + sum((_d(p.current_price_usd) * _d(p.quantity) for p in open_positions), Decimal("0"))
@@ -46,7 +49,9 @@ def process_paper_tick(db: Session, pairs: list) -> None:
             portfolio.daily_start_equity_usd = equity
         if equity <= _d(portfolio.daily_start_equity_usd) * (Decimal("1") - _d(prefs.daily_loss_limit_pct)):
             portfolio.is_running = False
-            _event(db, portfolio.id, "warning", "Daily loss limit reached; paper bot stopped")
+            message = "Daily loss limit reached; paper bot stopped"
+            _event(db, portfolio.id, "warning", message)
+            notifications.append((portfolio.user_id, "errors_and_stops", message))
             continue
         if not prefs.auto_paper_enabled or len(open_positions) >= prefs.max_open_positions:
             continue
@@ -61,9 +66,12 @@ def process_paper_tick(db: Session, pairs: list) -> None:
             quantity = amount / price
             portfolio.cash_balance_usd = _d(portfolio.cash_balance_usd) - amount
             db.add(Position(portfolio_id=portfolio.id, token_address=pair.address, symbol=pair.symbol, entry_price_usd=price, current_price_usd=price, quantity=quantity, invested_usd=amount, status="OPEN"))
-            _event(db, portfolio.id, "trade", f"Paper buy {pair.symbol}", pair.address, amount)
+            message = f"Paper buy {pair.symbol} for ${float(amount):.2f}"
+            _event(db, portfolio.id, "trade", message, pair.address, amount)
+            notifications.append((portfolio.user_id, "trade_opened", message))
             break
     db.commit()
+    return notifications
 
 
 def dashboard_for_user(db: Session, user_id: str) -> dict:
