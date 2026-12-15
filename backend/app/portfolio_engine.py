@@ -60,7 +60,18 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
         open_addresses = {p.token_address for p in open_positions}
         amount = _d(portfolio.starting_balance_usd) * _d(prefs.max_position_pct)
         for pair in pairs:
-            if pair.address in open_addresses or pair.liquidity_usd < 10000 or pair.volume_24h_usd < 5000 or pair.score < 55 or pair.price_usd <= 0:
+            if (
+                pair.address in open_addresses
+                or pair.liquidity_usd < 10000
+                or pair.volume_24h_usd < 5000
+                or pair.score < 55
+                or pair.price_usd <= 0
+                or pair.rugcheck_score is None
+                or not pair.holder_data_available
+                or pair.mint_authority_active is not False
+                or pair.freeze_authority_active is not False
+                or pair.lp_locked_pct is None
+            ):
                 continue
             if _d(portfolio.cash_balance_usd) < amount:
                 break
