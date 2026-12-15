@@ -24,4 +24,4 @@ jobs:
           pip install httpx
       - name: Run tests
         working-directory: backend
-        run: pytest -q
+        run: PYTHONPATH=. pytest -q
