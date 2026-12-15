@@ -79,6 +79,8 @@ The repository now includes a Docker Compose deployment with FastAPI, PostgreSQL
 
 Generate secrets on the VPS with `openssl rand -hex 32`. For Telegram, create a bot with @BotFather, fill in the three Telegram variables, redeploy, and register the webhook with Telegram's `setWebhook` endpoint using `https://YOUR_DOMAIN/telegram/webhook` and the same `TELEGRAM_WEBHOOK_SECRET` as `secret_token`.
 
+For Telegram webhook registration, run this from a shell where the bot token and webhook secret are set: `curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d "url=https://YOUR_DOMAIN/telegram/webhook" -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"`.
+
 Oracle's Always Free capacity and account eligibility are not guaranteed. The free VM allowance is documented by Oracle, but a free VPS is not a service-level guarantee. The Render Blueprint has been removed from this branch so the repository now points to the VPS deployment path. Render's free-tier limitations are documented in its own service guide: free web services sleep after 15 minutes and local files are ephemeral, while free Postgres expires after 30 days.
 
 ## Safety and deployment
