@@ -70,7 +70,7 @@ The bot can send new high-score token alerts and paper-trade open/close/stop not
 The repository now includes a Docker Compose deployment with FastAPI, PostgreSQL, and Caddy-managed HTTPS. It is designed for a small Linux VPS and uses a persistent Docker volume for PostgreSQL.
 
 1. Provision an Ubuntu 24.04 ARM64 or AMD64 VPS. Oracle Cloud Always Free currently offers an eligible Ampere A1 allowance equivalent to up to 2 OCPUs and 12 GB RAM per month in the account's home region. Capacity is not guaranteed; if OCI reports `out of host capacity`, try another availability domain or wait.
-2. Point a DNS A record such as `api.example.com` to the VPS public IP. Open inbound TCP ports 22, 80, and 443 in the cloud firewall and OS firewall.
+2. Point a DNS A record such as `api.example.com` to the VPS public IP. If you do not own a domain, DuckDNS offers free subdomains; create one and point it at the VPS IP. Open inbound TCP ports 22, 80, and 443 in the cloud firewall and OS firewall.
 3. Install Docker Engine and the Docker Compose plugin, then clone this repository on the VPS.
 4. Copy `.env.vps.example` to `.env`. Set `DOMAIN`, a long hex `POSTGRES_PASSWORD`, and a unique random `AUTH_SECRET_KEY` (at least 32 characters). Keep `.env` private and never commit it.
 5. Start the stack from the repository root with `docker compose up -d --build`.
