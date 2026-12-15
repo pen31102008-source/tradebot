@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:8081", "http://127.0.0.1:8081"]
     auth_secret_key: str = ""
     auth_token_expire_minutes: int = 30
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    telegram_webhook_secret: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 def normalize_database_url(url: str) -> str:
