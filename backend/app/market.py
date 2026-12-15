@@ -47,6 +47,7 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
         level = str(risk.get("level") or "").lower()
         pair.risk_flags.append(f"RugCheck: {name}")
         if level in {"danger", "critical"}:
+            pair.risk_blocked = True
             pair.score -= 18
         elif level == "warn":
             pair.score -= 5
@@ -93,12 +94,14 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
     pair.mint_authority_active = bool(mint_authority) if has_mint_authority else None
     pair.freeze_authority_active = bool(freeze_authority) if has_freeze_authority else None
     if pair.mint_authority_active is True:
+        pair.risk_blocked = True
         pair.score -= 15
         pair.risk_flags.append("mint authority is active")
     elif pair.mint_authority_active is None:
         pair.score -= 5
         pair.risk_flags.append("mint authority status unknown")
     if pair.freeze_authority_active is True:
+        pair.risk_blocked = True
         pair.score -= 15
         pair.risk_flags.append("freeze authority is active")
     elif pair.freeze_authority_active is None:
@@ -168,9 +171,11 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
                     if vol < 5000:
                         pair.risk_flags.append("low volume")
                     if change_1h > 25 or change_24h > 100:
+                        pair.risk_blocked = True
                         pair.risk_flags.append("rapid price pump")
                         pair.score -= 10
                     if change_24h < -50:
+                        pair.risk_blocked = True
                         pair.risk_flags.append("severe 24h price drop")
                         pair.score -= 10
                     results.append(pair)
