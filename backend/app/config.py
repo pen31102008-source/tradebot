@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_bot_username: str = ""
     telegram_webhook_secret: str = ""
+    rugcheck_enabled: bool = True
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 def normalize_database_url(url: str) -> str:
