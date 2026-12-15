@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from .auth import auth_store, get_current_user, issue_token_response, verify_password
+from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_response, verify_password
 from .config import settings
 from .engine import PaperEngine
 from .market import discover_solana_pairs
@@ -51,6 +51,7 @@ def health():
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(credentials: Credentials):
+    ensure_auth_secret()
     user = auth_store.create_user(credentials.email, credentials.password)
     if user is None:
         raise HTTPException(
@@ -62,6 +63,7 @@ def register(credentials: Credentials):
 
 @app.post("/auth/login")
 def login(credentials: Credentials):
+    ensure_auth_secret()
     user_record = auth_store.get_user_by_email(credentials.email)
     if user_record is None or not verify_password(
         credentials.password, user_record["password_hash"]
