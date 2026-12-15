@@ -12,7 +12,7 @@ from pwdlib import PasswordHash
 
 from .config import settings, normalize_database_url
 from .db import Base
-from .db_models import UserRecord
+from .db_models import UserRecord, Portfolio, UserSettings, TelegramLink, NotificationPreferences
 
 _password_hash = PasswordHash.recommended()
 _bearer = HTTPBearer(auto_error=False)
@@ -30,7 +30,7 @@ class AuthStore:
         options = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {"pool_pre_ping": True}
         self.engine = create_engine(database_url, **options)
         self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
-        Base.metadata.create_all(self.engine, tables=[UserRecord.__table__])
+        Base.metadata.create_all(self.engine)
 
     def create_user(self, email: str, password: str):
         user = UserRecord(email=email, password_hash=_password_hash.hash(password))
@@ -38,6 +38,10 @@ class AuthStore:
             with self.sessions.begin() as session:
                 session.add(user)
                 session.flush()
+                session.add(Portfolio(user_id=user.id, starting_balance_usd=settings.starting_balance_usd, cash_balance_usd=settings.starting_balance_usd, daily_start_equity_usd=settings.starting_balance_usd))
+                session.add(UserSettings(user_id=user.id))
+                session.add(TelegramLink(user_id=user.id))
+                session.add(NotificationPreferences(user_id=user.id))
                 result = {"id": user.id, "email": user.email, "created_at": user.created_at.isoformat()}
         except IntegrityError:
             return None
