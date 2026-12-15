@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from .auth import auth_store, get_current_user, issue_token_response
+from .auth import auth_store, get_current_user, issue_token_response, verify_password
 from .config import settings
 from .engine import PaperEngine
 from .market import discover_solana_pairs
@@ -63,7 +63,7 @@ def register(credentials: Credentials):
 @app.post("/auth/login")
 def login(credentials: Credentials):
     user_record = auth_store.get_user_by_email(credentials.email)
-    if user_record is None or not __import__("pwdlib").PasswordHash.recommended().verify(
+    if user_record is None or not verify_password(
         credentials.password, user_record["password_hash"]
     ):
         raise HTTPException(
