@@ -53,7 +53,17 @@ Set `EXPO_PUBLIC_API_URL` to the backend URL (for local phone testing, use the c
 npx expo start
 ```
 
-Install Expo Go on your phone and scan the QR code. The app supports email registration/login and stores the access token in the device secure store.
+Install Expo Go on your phone and scan the QR code. The app supports email registration/login and stores the access token in the device secure store. Telegram login is available after linking an account to your bot.
+
+## Telegram bot setup
+
+1. Create a bot with Telegram @BotFather and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME` in the backend environment.
+2. Set `TELEGRAM_WEBHOOK_SECRET` to a random value of at least 32 characters.
+3. Configure the Telegram webhook to `https://YOUR_API_HOST/telegram/webhook` and pass the same secret as Telegram `secret_token` using Bot API `setWebhook`.
+4. Sign in with email in the app, tap **Привязать Telegram**, and send the generated `/start CODE` deep link to your bot.
+5. For later Telegram login, send `/login` to the bot and enter the one-time code on the app login screen. Codes expire after five minutes.
+
+The bot can send new high-score token alerts and paper-trade open/close/stop notifications according to each account's notification preferences. Telegram bot setup is optional; email login and paper trading work without it.
 
 ## Free hosting notes
 
