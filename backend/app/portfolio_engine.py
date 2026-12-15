@@ -37,9 +37,11 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
                 portfolio.cash_balance_usd = _d(portfolio.cash_balance_usd) + proceeds
                 position.status = "CLOSED"
                 position.closed_at = datetime.now(timezone.utc)
-                message = f"Paper exit {position.symbol}"
+                exit_reason = "stop loss" if change <= -_d(prefs.stop_loss_pct) else "take profit"
+                message = f"Paper exit {position.symbol}: {exit_reason}"
                 _event(db, portfolio.id, "trade", message, position.token_address, proceeds)
                 notifications.append((portfolio.user_id, "trade_closed", message))
+                notifications.append((portfolio.user_id, "stop_loss_take_profit", message))
         db.flush()
         open_positions = db.scalars(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN")).all()
         equity = _d(portfolio.cash_balance_usd) + sum((_d(p.current_price_usd) * _d(p.quantity) for p in open_positions), Decimal("0"))
