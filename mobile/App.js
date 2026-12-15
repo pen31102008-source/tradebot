@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView, ScrollView, View, Text, TextInput, Pressable, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
+import { SafeAreaView, ScrollView, View, Text, TextInput, Pressable, StyleSheet, RefreshControl, ActivityIndicator, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 
@@ -11,6 +11,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [telegramCode, setTelegramCode] = useState('');
   const [registerMode, setRegisterMode] = useState(false);
   const [dash, setDash] = useState(null);
   const [pairs, setPairs] = useState([]);
@@ -83,6 +84,29 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function telegramLogin() {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(API + '/auth/telegram/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: telegramCode.trim() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Неверный код Telegram');
+      await SecureStore.setItemAsync('access_token', data.access_token);
+      setToken(data.access_token); setTelegramCode(''); await load(data.access_token);
+    } catch (e) { setError(e.message || 'Ошибка входа через Telegram'); }
+    finally { setBusy(false); }
+  }
+
+  async function linkTelegram() {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(API + '/telegram/link-code', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Не удалось создать код привязки');
+      await Linking.openURL(data.bot_url);
+    } catch (e) { setError(e.message || 'Ошибка привязки Telegram'); }
+    finally { setBusy(false); }
+  }
+
   async function logout() {
     await SecureStore.deleteItemAsync('access_token');
     setToken(null); setDash(null); setPairs([]); setPassword(''); setError('');
@@ -103,6 +127,7 @@ export default function App() {
         <Pressable disabled={busy || !email || !password} onPress={authenticate} style={[s.btn, (busy || !email || !password) && s.disabled]}>
           <Text style={s.btnText}>{busy ? 'Подождите…' : registerMode ? 'Зарегистрироваться' : 'Войти'}</Text>
         </Pressable>
+        {!registerMode ? <><TextInput value={telegramCode} onChangeText={setTelegramCode} placeholder="Код входа из Telegram /login" placeholderTextColor="#657381" autoCapitalize="none" style={s.input} /><Pressable disabled={busy || telegramCode.trim().length < 6} onPress={telegramLogin} style={[s.btn,s.secondary]}><Text style={s.btnText}>Войти через Telegram</Text></Pressable></> : null}
         <Pressable onPress={() => {setRegisterMode(!registerMode);setError('')}} style={s.switch}>
           <Text style={s.switchText}>{registerMode ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создать'}</Text>
         </Pressable>
@@ -126,6 +151,7 @@ export default function App() {
           <Text style={s.change}>PnL {money(dash?.pnl_usd)} ({dash?.pnl_pct ?? 0}%)</Text>
           <Text style={s.note}>Реальные сделки и переводы отключены</Text>
         </View>
+        <Pressable disabled={busy} onPress={linkTelegram} style={[s.btn,s.secondary]}><Text style={s.btnText}>Привязать Telegram</Text></Pressable>
         <View style={s.row}><Text style={s.section}>Бот: {dash?.bot_running ? 'работает' : 'остановлен'}</Text><Text style={s.muted}>Позиций {dash?.positions?.length || 0}/3</Text></View>
         <View style={s.actions}>
           <Pressable disabled={busy} onPress={() => action('/bot/start')} style={s.btn}><Text style={s.btnText}>▶ Запустить</Text></Pressable>
