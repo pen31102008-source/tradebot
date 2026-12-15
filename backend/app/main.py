@@ -251,4 +251,3 @@ def get_settings(user: dict = Depends(get_current_user), db: Session = Depends(g
         "auto_paper_enabled": prefs.auto_paper_enabled if prefs else settings.auto_paper_enabled,
         "live_trading_enabled": False,
     }
-}
