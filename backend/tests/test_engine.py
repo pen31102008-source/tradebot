@@ -125,7 +125,7 @@ def test_two_users_get_separate_paper_portfolios(tmp_path):
             portfolio.is_running = True
         db.commit()
 
-    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90)
+    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90, rugcheck_score=10, holder_data_available=True, mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100)
     with store.sessions() as db:
         notifications = process_paper_tick(db, [pair])
         assert len([n for n in notifications if n[1] == "trade_opened"]) == 2
