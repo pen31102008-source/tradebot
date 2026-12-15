@@ -1,7 +1,12 @@
 import asyncio
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, status
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,23 +14,61 @@ from sqlalchemy.orm import Session
 from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_response, verify_password
 from .config import settings
 from .db import SessionLocal, get_db
-from .db_models import Portfolio, TradeEvent, UserSettings
+from .db_models import Portfolio, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
 from .market import discover_solana_pairs
 from .portfolio_engine import dashboard_for_user, process_paper_tick
-from .schemas import Credentials
+from .schemas import Credentials, TelegramCode
 
 market_cache = []
 market_error = None
+seen_tokens = set()
+
+
+async def telegram_send(chat_id: str, message: str):
+    if not settings.telegram_bot_token:
+        return
+    url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.post(url, json={"chat_id": chat_id, "text": message})
+        response.raise_for_status()
+
+
+async def deliver_notifications(items: list[tuple[str, str, str]]):
+    if not items or not settings.telegram_bot_token:
+        return
+    with SessionLocal() as db:
+        for user_id, kind, message in items:
+            link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user_id))
+            prefs = db.scalar(select(NotificationPreferences).where(NotificationPreferences.user_id == user_id))
+            if not link or not link.telegram_user_id or not prefs or not getattr(prefs, kind, False):
+                continue
+            try:
+                await telegram_send(link.telegram_user_id, message)
+            except Exception:
+                continue
 
 
 async def scanner():
-    global market_cache, market_error
+    global market_cache, market_error, seen_tokens
     while True:
         try:
             market_cache = await discover_solana_pairs()
             market_error = None
+            current = {p.address for p in market_cache}
+            new_pairs = [p for p in market_cache if p.address not in seen_tokens and p.score >= 80]
+            notifications = []
+            if seen_tokens and new_pairs:
+                with SessionLocal() as db:
+                    linked = db.execute(select(TelegramLink.user_id, TelegramLink.telegram_user_id).where(TelegramLink.telegram_user_id.is_not(None))).all()
+                    for user_id, chat_id in linked:
+                        pref = db.scalar(select(NotificationPreferences).where(NotificationPreferences.user_id == user_id))
+                        if pref and pref.new_tokens:
+                            for pair in new_pairs[:5]:
+                                notifications.append((user_id, "new_tokens", f"New Solana token: {pair.symbol} — AI score {pair.score}/100"))
+            seen_tokens.update(current)
             with SessionLocal() as db:
-                process_paper_tick(db, market_cache)
+                notifications.extend(process_paper_tick(db, market_cache))
+            await deliver_notifications(notifications)
         except Exception as exc:
             market_error = str(exc)[:200]
         await asyncio.sleep(settings.scan_interval_seconds)
@@ -39,7 +82,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Solana Memecoin Trader", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "X-Telegram-Bot-Api-Secret-Token"])
 
 
 @app.get("/health")
@@ -66,9 +109,100 @@ def login(credentials: Credentials):
     return issue_token_response(user)
 
 
+@app.post("/auth/telegram/exchange")
+def telegram_exchange(payload: TelegramCode, db: Session = Depends(get_db)):
+    if not settings.telegram_bot_token:
+        raise HTTPException(status_code=503, detail="Telegram bot is not configured")
+    code_hash = hashlib.sha256(payload.code.encode()).hexdigest()
+    link = db.scalar(select(TelegramLink).where(TelegramLink.login_code_hash == code_hash))
+    if link is None or link.login_code_expires_at is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired Telegram login code")
+    expires = link.login_code_expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        link.login_code_hash = None
+        link.login_code_expires_at = None
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid or expired Telegram login code")
+    user = db.get(UserRecord, link.user_id)
+    link.login_code_hash = None
+    link.login_code_expires_at = None
+    db.commit()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Account not found")
+    return issue_token_response({"id": user.id, "email": user.email, "created_at": user.created_at.isoformat()})
+
+
 @app.get("/auth/me")
 def me(user: dict = Depends(get_current_user)):
     return user
+
+
+@app.post("/telegram/link-code")
+def telegram_link_code(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not settings.telegram_bot_username:
+        raise HTTPException(status_code=503, detail="Telegram bot username is not configured")
+    link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user["id"]))
+    if link is None:
+        link = TelegramLink(user_id=user["id"])
+        db.add(link)
+    code = secrets.token_urlsafe(9)
+    link.linking_code_hash = hashlib.sha256(code.encode()).hexdigest()
+    link.linking_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    db.commit()
+    return {"code": code, "expires_in": 600, "bot_url": f"https://t.me/{settings.telegram_bot_username}?start={code}"}
+
+
+@app.post("/telegram/webhook")
+async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | None = Header(default=None)):
+    expected = settings.telegram_webhook_secret
+    if len(expected) < 32 or not hmac.compare_digest(x_telegram_bot_api_secret_token or "", expected):
+        raise HTTPException(status_code=403, detail="Invalid webhook secret")
+    if not settings.telegram_bot_token:
+        raise HTTPException(status_code=503, detail="Telegram bot token is not configured")
+    message = update.get("message") or {}
+    text = (message.get("text") or "").strip()
+    sender = message.get("from") or {}
+    chat = message.get("chat") or {}
+    telegram_id = str(sender.get("id") or "")
+    chat_id = str(chat.get("id") or "")
+    if not telegram_id or not chat_id:
+        return {"ok": True}
+    if text.startswith("/start "):
+        raw_code = text.split(maxsplit=1)[1].strip()
+        digest = hashlib.sha256(raw_code.encode()).hexdigest()
+        with SessionLocal.begin() as db:
+            link = db.scalar(select(TelegramLink).where(TelegramLink.linking_code_hash == digest))
+            if link and link.linking_code_expires_at:
+                expires = link.linking_code_expires_at
+                if expires.tzinfo is None:
+                    expires = expires.replace(tzinfo=timezone.utc)
+                if expires > datetime.now(timezone.utc):
+                    link.telegram_user_id = telegram_id
+                    link.linked_at = datetime.now(timezone.utc)
+                    link.linking_code_hash = None
+                    link.linking_code_expires_at = None
+                    reply = "Telegram успешно привязан. Теперь сюда будут приходить уведомления и коды входа."
+                else:
+                    reply = "Срок действия кода истёк. Создайте новый код в приложении."
+            else:
+                reply = "Код привязки недействителен. Создайте новый код в приложении."
+        await telegram_send(chat_id, reply)
+    elif text == "/login":
+        code = secrets.token_urlsafe(8)
+        with SessionLocal.begin() as db:
+            link = db.scalar(select(TelegramLink).where(TelegramLink.telegram_user_id == telegram_id))
+            if link is None:
+                reply = "Сначала привяжите Telegram в приложении."
+            else:
+                link.login_code_hash = hashlib.sha256(code.encode()).hexdigest()
+                link.login_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+                reply = f"Код входа: {code}\nДействует 5 минут. Введите его в приложении."
+        await telegram_send(chat_id, reply)
+    elif text == "/start":
+        await telegram_send(chat_id, "Привет! Откройте приложение и создайте код привязки Telegram.")
+    return {"ok": True}
 
 
 @app.get("/dashboard")
@@ -116,3 +250,4 @@ def get_settings(user: dict = Depends(get_current_user), db: Session = Depends(g
         "auto_paper_enabled": prefs.auto_paper_enabled if prefs else settings.auto_paper_enabled,
         "live_trading_enabled": False,
     }
+}
