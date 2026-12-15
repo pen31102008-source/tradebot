@@ -88,3 +88,22 @@ def test_trading_controls_are_disabled_until_user_isolation():
 
     response = TestClient(app).post("/bot/start")
     assert response.status_code == 401
+
+
+def test_tenant_schema_has_user_scoped_foreign_keys(tmp_path):
+    from sqlalchemy import create_engine, inspect
+    from app.db import Base
+    from app import db_models  # noqa: F401
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'tenant.db'}")
+    Base.metadata.create_all(engine)
+    inspector = inspect(engine)
+    assert set(inspector.get_table_names()) >= {
+        "users", "portfolios", "positions", "trade_events",
+        "user_settings", "telegram_links", "notification_preferences",
+    }
+    portfolio_fks = inspector.get_foreign_keys("portfolios")
+    assert any(fk["referred_table"] == "users" for fk in portfolio_fks)
+    position_fks = inspector.get_foreign_keys("positions")
+    assert any(fk["referred_table"] == "portfolios" for fk in position_fks)
+    engine.dispose()
