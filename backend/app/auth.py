@@ -105,9 +105,9 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
         detail="Authentication required",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    ensure_auth_secret()
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise unauthorized
+    ensure_auth_secret()
     try:
         payload = jwt.decode(credentials.credentials, settings.auth_secret_key, algorithms=["HS256"], options={"require": ["sub", "exp"]})
         user = auth_store.get_user_by_id(payload["sub"])
