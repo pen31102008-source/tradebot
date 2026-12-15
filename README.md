@@ -65,9 +65,21 @@ Install Expo Go on your phone and scan the QR code. The app supports email regis
 
 The bot can send new high-score token alerts and paper-trade open/close/stop notifications according to each account's notification preferences. Telegram bot setup is optional; email login and paper trading work without it.
 
-## Free hosting notes
+## VPS deployment (primary)
 
-The Render Blueprint is configured for a free web service in Frankfurt. Free services may sleep and their local filesystem is ephemeral. The current SQLite file at `/tmp/trader.db` can be lost on restart or redeploy; this is suitable only for a demo. For durable user accounts and portfolios, connect a persistent PostgreSQL database and set `DATABASE_URL`. A genuinely free, always-on VPS or persistent database cannot be guaranteed.
+The repository now includes a Docker Compose deployment with FastAPI, PostgreSQL, and Caddy-managed HTTPS. It is designed for a small Linux VPS and uses a persistent Docker volume for PostgreSQL.
+
+1. Provision an Ubuntu 24.04 ARM64 or AMD64 VPS. Oracle Cloud Always Free currently offers an eligible Ampere A1 allowance equivalent to up to 2 OCPUs and 12 GB RAM per month in the account's home region. Capacity is not guaranteed; if OCI reports `out of host capacity`, try another availability domain or wait.
+2. Point a DNS A record such as `api.example.com` to the VPS public IP. Open inbound TCP ports 22, 80, and 443 in the cloud firewall and OS firewall.
+3. Install Docker Engine and the Docker Compose plugin, then clone this repository on the VPS.
+4. Copy `.env.vps.example` to `.env`. Set `DOMAIN`, a long hex `POSTGRES_PASSWORD`, and a unique random `AUTH_SECRET_KEY` (at least 32 characters). Keep `.env` private and never commit it.
+5. Start the stack from the repository root with `docker compose up -d --build`.
+6. Check `https://YOUR_DOMAIN/health`. PostgreSQL data persists in the `postgres_data` Docker volume; back it up regularly.
+7. Set the mobile app's `EXPO_PUBLIC_API_URL` to `https://YOUR_DOMAIN` before building/running Expo.
+
+Generate secrets on the VPS with `openssl rand -hex 32`. For Telegram, create a bot with @BotFather, fill in the three Telegram variables, redeploy, and register the webhook with Telegram's `setWebhook` endpoint using `https://YOUR_DOMAIN/telegram/webhook` and the same `TELEGRAM_WEBHOOK_SECRET` as `secret_token`.
+
+Oracle's Always Free capacity and account eligibility are not guaranteed. The free VM allowance is documented by Oracle, but a free VPS is not a service-level guarantee. Render remains only a fallback configuration; its free web services sleep after 15 minutes and their local files are ephemeral, while free Postgres expires after 30 days.
 
 ## Safety and deployment
 
