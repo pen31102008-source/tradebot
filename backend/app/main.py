@@ -227,13 +227,14 @@ def start(user: dict = Depends(get_current_user), db: Session = Depends(get_db))
 
 
 @app.post("/bot/stop")
-def stop(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+async def stop(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == user["id"]))
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found")
     portfolio.is_running = False
     db.add(TradeEvent(portfolio_id=portfolio.id, kind="warning", message="Paper bot stopped"))
     db.commit()
+    await deliver_notifications([(user["id"], "errors_and_stops", "Paper bot stopped manually")])
     return {"ok": True, "bot_running": False, "mode": "PAPER"}
 
 
