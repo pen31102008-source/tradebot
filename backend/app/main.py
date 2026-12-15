@@ -17,7 +17,7 @@ from .db import SessionLocal, get_db
 from .db_models import Portfolio, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
 from .market import discover_solana_pairs
 from .portfolio_engine import dashboard_for_user, process_paper_tick
-from .schemas import Credentials, TelegramCode
+from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
 
 market_cache = []
 market_error = None
@@ -236,6 +236,45 @@ async def stop(user: dict = Depends(get_current_user), db: Session = Depends(get
     db.commit()
     await deliver_notifications([(user["id"], "errors_and_stops", "Paper bot stopped manually")])
     return {"ok": True, "bot_running": False, "mode": "PAPER"}
+
+
+
+@app.put("/settings")
+def update_settings(payload: UserSettingsUpdate, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    prefs = db.scalar(select(UserSettings).where(UserSettings.user_id == user["id"]))
+    if prefs is None:
+        raise HTTPException(status_code=404, detail="User settings not found")
+    for field in payload.model_fields:
+        setattr(prefs, field, getattr(payload, field))
+    db.commit()
+    return get_settings(user, db)
+
+
+@app.get("/notifications")
+def get_notifications(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    prefs = db.scalar(select(NotificationPreferences).where(NotificationPreferences.user_id == user["id"]))
+    if prefs is None:
+        raise HTTPException(status_code=404, detail="Notification preferences not found")
+    return {
+        "new_tokens": prefs.new_tokens,
+        "trade_opened": prefs.trade_opened,
+        "trade_closed": prefs.trade_closed,
+        "stop_loss_take_profit": prefs.stop_loss_take_profit,
+        "errors_and_stops": prefs.errors_and_stops,
+    }
+
+
+@app.put("/notifications")
+def update_notifications(payload: NotificationPreferencesUpdate, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    prefs = db.scalar(select(NotificationPreferences).where(NotificationPreferences.user_id == user["id"]))
+    if prefs is None:
+        raise HTTPException(status_code=404, detail="Notification preferences not found")
+    for field in payload.model_fields_set:
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(prefs, field, value)
+    db.commit()
+    return get_notifications(user, db)
 
 
 @app.get("/settings")
