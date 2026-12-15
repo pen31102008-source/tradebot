@@ -65,6 +65,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
                 or pair.liquidity_usd < 10000
                 or pair.volume_24h_usd < 5000
                 or pair.score < 55
+                or pair.risk_blocked
                 or pair.price_usd <= 0
                 or pair.rugcheck_score is None
                 or not pair.holder_data_available
