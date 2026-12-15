@@ -170,3 +170,83 @@ def test_composite_score_is_bounded_by_discovery_pipeline():
 
     pair = Pair(address="mint", symbol="TST", name="Test", price_usd=1, liquidity_usd=50000, volume_24h_usd=200000, token_age_hours=48, change_24h_pct=10)
     assert _base_score(pair) == 55
+
+
+def test_user_settings_and_notifications_are_scoped(tmp_path, monkeypatch):
+    from app import auth
+    from app.auth import AuthStore
+    from app.config import settings
+    from app.db import get_db
+    from app.main import app
+    import app.main as main_module
+
+    store = AuthStore(str(tmp_path / "settings.db"))
+    user = store.create_user("settings@example.com", "settings-password-long")
+    monkeypatch.setattr(auth, "auth_store", store)
+    monkeypatch.setattr(main_module, "auth_store", store)
+    monkeypatch.setattr(settings, "auth_secret_key", "test-secret-key-long-enough-for-tests")
+
+    def override_db():
+        with store.sessions() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        token = auth.create_access_token(user)[0]
+        headers = {"Authorization": f"Bearer {token}"}
+        changed = client.put("/settings", headers=headers, json={
+            "max_position_pct": 0.03,
+            "max_open_positions": 2,
+            "daily_loss_limit_pct": 0.08,
+            "stop_loss_pct": 0.10,
+            "take_profit_pct": 0.30,
+            "auto_paper_enabled": True,
+        })
+        assert changed.status_code == 200
+        assert changed.json()["max_open_positions"] == 2
+        prefs = client.put("/notifications", headers=headers, json={"new_tokens": False})
+        assert prefs.status_code == 200
+        assert prefs.json()["new_tokens"] is False
+        assert prefs.json()["trade_opened"] is True
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_telegram_login_code_is_one_time(tmp_path, monkeypatch):
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from app import auth
+    from app.auth import AuthStore
+    from app.config import settings
+    from app.db import get_db
+    from app.db_models import TelegramLink
+    from app.main import app
+    import app.main as main_module
+
+    store = AuthStore(str(tmp_path / "telegram.db"))
+    user = store.create_user("telegram@example.com", "telegram-password-long")
+    code = "one-time-telegram-code"
+    with store.sessions.begin() as db:
+        link = db.query(TelegramLink).filter_by(user_id=user["id"]).one()
+        link.login_code_hash = hashlib.sha256(code.encode()).hexdigest()
+        link.login_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+    monkeypatch.setattr(auth, "auth_store", store)
+    monkeypatch.setattr(main_module, "auth_store", store)
+    monkeypatch.setattr(settings, "auth_secret_key", "test-secret-key-long-enough-for-tests")
+    monkeypatch.setattr(settings, "telegram_bot_token", "configured-test-token")
+
+    def override_db():
+        with store.sessions() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        first = client.post("/auth/telegram/exchange", json={"code": code})
+        assert first.status_code == 200
+        assert first.json()["token_type"] == "bearer"
+        second = client.post("/auth/telegram/exchange", json={"code": code})
+        assert second.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
