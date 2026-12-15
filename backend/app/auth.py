@@ -82,10 +82,7 @@ auth_store = AuthStore(settings.database_path)
 def validate_email(email: str) -> str:
     normalized = email.strip().lower()
     if len(normalized) > 254 or not _EMAIL_RE.fullmatch(normalized):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Enter a valid email address",
-        )
+        raise ValueError("Enter a valid email address")
     return normalized
 
 
