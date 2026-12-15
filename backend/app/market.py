@@ -86,16 +86,22 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
         pair.risk_flags.append("LP lock data unknown")
 
     token = report.get("token") or {}
+    has_mint_authority = "mintAuthority" in report or "mintAuthority" in token
+    has_freeze_authority = "freezeAuthority" in report or "freezeAuthority" in token
     mint_authority = report.get("mintAuthority", token.get("mintAuthority"))
     freeze_authority = report.get("freezeAuthority", token.get("freezeAuthority"))
-    pair.mint_authority_active = bool(mint_authority)
-    pair.freeze_authority_active = bool(freeze_authority)
-    if pair.mint_authority_active:
+    pair.mint_authority_active = bool(mint_authority) if has_mint_authority else None
+    pair.freeze_authority_active = bool(freeze_authority) if has_freeze_authority else None
+    if pair.mint_authority_active is True:
         pair.score -= 15
         pair.risk_flags.append("mint authority is active")
-    if pair.freeze_authority_active:
+    elif pair.mint_authority_active is None:
+        pair.risk_flags.append("mint authority status unknown")
+    if pair.freeze_authority_active is True:
         pair.score -= 15
         pair.risk_flags.append("freeze authority is active")
+    elif pair.freeze_authority_active is None:
+        pair.risk_flags.append("freeze authority status unknown")
 
 
 async def _rugcheck_report(client: httpx.AsyncClient, address: str) -> dict | None:
