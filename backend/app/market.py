@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import httpx
 from .models import Pair
+from .config import settings
 
 _RUGCHECK_CACHE: dict[str, tuple[float, dict]] = {}
 _RUGCHECK_TTL_SECONDS = 600
@@ -33,6 +34,11 @@ def _base_score(pair: Pair) -> float:
 def _apply_rugcheck(pair: Pair, report: dict) -> None:
     raw_score = report.get("score_normalised")
     pair.rugcheck_score = int(raw_score) if raw_score is not None else None
+    if pair.rugcheck_score is not None:
+        pair.score += max(0, 100 - min(100, pair.rugcheck_score)) * 0.25
+    else:
+        pair.score += 12.5
+        pair.risk_flags.append("RugCheck risk score unavailable")
     risks = report.get("risks") or []
     for risk in risks:
         if not isinstance(risk, dict):
@@ -50,6 +56,7 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
         shares = sorted((_number(h.get("pct")) for h in holders if isinstance(h, dict)), reverse=True)
         pair.top10_holder_pct = sum(shares[:10])
         pair.holder_data_available = True
+        pair.score += max(0, 10 - pair.top10_holder_pct * 0.1)
         if pair.top10_holder_pct >= 70:
             pair.score -= 20
             pair.risk_flags.append("top 10 holders control at least 70%")
@@ -63,12 +70,20 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
     lp_locked = report.get("lpLockedPct")
     if lp_locked is not None:
         pair.lp_locked_pct = _number(lp_locked)
+        pair.score += max(0, min(10, pair.lp_locked_pct * 0.1))
         if pair.lp_locked_pct < 20:
             pair.score -= 12
             pair.risk_flags.append("less than 20% of LP reported locked")
         elif pair.lp_locked_pct < 50:
             pair.score -= 6
             pair.risk_flags.append("less than 50% of LP reported locked")
+
+    if not pair.holder_data_available:
+        pair.score += 5
+        pair.risk_flags.append("holder concentration unknown")
+    if pair.lp_locked_pct is None:
+        pair.score += 5
+        pair.risk_flags.append("LP lock data unknown")
 
     token = report.get("token") or {}
     mint_authority = report.get("mintAuthority", token.get("mintAuthority"))
@@ -94,7 +109,9 @@ async def _rugcheck_report(client: httpx.AsyncClient, address: str) -> dict | No
             params={"cacheOnly": "true"},
         )
         if response.status_code != 200:
-            return None
+            response = await client.get(f"https://api.rugcheck.xyz/v1/tokens/{address}/report/summary", params={"cacheOnly": "true"})
+            if response.status_code != 200:
+                return None
         report = response.json()
         if not isinstance(report, dict):
             return None
@@ -154,13 +171,24 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
 
         # Enrich only the most liquid candidates to respect the free provider's rate limits.
         candidates = sorted(results, key=lambda p: p.liquidity_usd, reverse=True)[:12]
-        for pair in candidates:
-            report = await _rugcheck_report(client, pair.address)
-            if report is None:
-                pair.score -= 5
-                pair.risk_flags.append("RugCheck data unavailable")
-                continue
-            _apply_rugcheck(pair, report)
+        if settings.rugcheck_enabled:
+            checked = set()
+            for pair in candidates:
+                checked.add(pair.address)
+                report = await _rugcheck_report(client, pair.address)
+                if report is None:
+                    pair.score -= 5
+                    pair.risk_flags.append("RugCheck data unavailable")
+                    continue
+                _apply_rugcheck(pair, report)
+            for pair in results:
+                if pair.address not in checked:
+                    pair.score -= 5
+                    pair.risk_flags.append("RugCheck not checked")
+        else:
+            for pair in results:
+                pair.score -= 10
+                pair.risk_flags.append("RugCheck enrichment disabled")
         for pair in results:
             pair.score = round(max(0, min(100, pair.score)), 1)
             pair.score_details = {
