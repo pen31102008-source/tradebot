@@ -1,0 +1,19 @@
+import React,{useEffect,useState} from 'react';
+import {SafeAreaView,ScrollView,View,Text,Pressable,StyleSheet,RefreshControl} from 'react-native';
+import {StatusBar} from 'expo-status-bar';
+const API=process.env.EXPO_PUBLIC_API_URL||'http://127.0.0.1:8000';
+export default function App(){const [dash,setDash]=useState(null),[pairs,setPairs]=useState([]),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+async function load(){try{const [d,m]=await Promise.all([fetch(API+'/dashboard').then(r=>r.json()),fetch(API+'/market').then(r=>r.json())]);setDash(d);setPairs(m.pairs||[]);setErr(m.error||'')}catch(e){setErr('Не удалось подключиться к API. Проверь URL сервера.')}}
+useEffect(()=>{load();const t=setInterval(load,8000);return()=>clearInterval(t)},[]);
+async function action(path){setBusy(true);try{await fetch(API+path,{method:'POST'});await load()}catch(e){setErr('Ошибка запроса к серверу')}finally{setBusy(false)}}
+const money=n=>'$'+Number(n||0).toFixed(2);
+return <SafeAreaView style={s.safe}><StatusBar style="light"/><ScrollView contentContainerStyle={s.wrap} refreshControl={<RefreshControl refreshing={false} onRefresh={load}/> }>
+<Text style={s.kicker}>SOLANA • PAPER TRADING</Text><Text style={s.title}>Meme Trader</Text>
+<View style={s.hero}><Text style={s.label}>Виртуальный капитал</Text><Text style={s.balance}>{money(dash?.equity_usd??50)}</Text><Text style={s.change}>PnL {money(dash?.pnl_usd)} ({dash?.pnl_pct??0}%)</Text><Text style={s.note}>Реальные сделки отключены</Text></View>
+<View style={s.row}><Text style={s.section}>Бот: {dash?.bot_running?'работает':'остановлен'}</Text><Text style={s.muted}>Позиций {dash?.positions?.length||0}/3</Text></View>
+<View style={s.actions}><Pressable disabled={busy} onPress={()=>action('/bot/start')} style={s.btn}><Text style={s.btnText}>▶ Запустить</Text></Pressable><Pressable disabled={busy} onPress={()=>action('/bot/stop')} style={[s.btn,s.secondary]}><Text style={s.btnText}>■ Стоп</Text></Pressable></View>
+<Text style={s.section}>Новые токены Solana</Text>{pairs.slice(0,15).map((p,i)=><View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol} · {p.name}</Text><Text style={s.muted}>Score {p.score} · Liquidity {money(p.liquidity_usd)}</Text></View><Text style={s.price}>{money(p.price_usd)}</Text></View>)}
+<Text style={s.section}>Открытые позиции</Text>{(dash?.positions||[]).map(p=><View key={p.address} style={s.item}><Text style={s.symbol}>{p.symbol}</Text><Text style={s.price}>{money(p.current_price*p.quantity)}</Text></View>)}
+{err?<Text style={s.error}>{err}</Text>:null}<Text style={s.footer}>Тестовый симулятор. Рыночные данные могут быть неполными; это не аудит токенов.</Text>
+</ScrollView></SafeAreaView>}
+const s=StyleSheet.create({safe:{flex:1,backgroundColor:'#090d12'},wrap:{padding:20,paddingBottom:40},kicker:{color:'#82909e',fontSize:11,fontWeight:'700'},title:{color:'#f4f7fa',fontSize:30,fontWeight:'800',marginBottom:20},hero:{backgroundColor:'#131b24',padding:20,borderRadius:18,marginBottom:20},label:{color:'#82909e'},balance:{color:'#fff',fontSize:42,fontWeight:'800'},change:{color:'#b6f36b',marginTop:6},note:{color:'#82909e',marginTop:10},row:{flexDirection:'row',justifyContent:'space-between'},section:{color:'#f4f7fa',fontSize:18,fontWeight:'700',marginTop:20,marginBottom:12},muted:{color:'#82909e'},actions:{flexDirection:'row',gap:10},btn:{flex:1,backgroundColor:'#b6f36b',padding:15,borderRadius:12,alignItems:'center'},secondary:{backgroundColor:'#263342'},btnText:{fontWeight:'800',color:'#101710'},item:{backgroundColor:'#111922',padding:14,borderRadius:12,marginBottom:8,flexDirection:'row',justifyContent:'space-between'},symbol:{color:'#f4f7fa',fontWeight:'700'},price:{color:'#f4f7fa'},error:{color:'#ff7777',marginTop:15},footer:{color:'#657381',fontSize:11,textAlign:'center',marginTop:25}});
