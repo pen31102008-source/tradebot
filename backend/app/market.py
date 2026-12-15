@@ -79,10 +79,10 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
             pair.risk_flags.append("less than 50% of LP reported locked")
 
     if not pair.holder_data_available:
-        pair.score += 5
+        pair.score -= 5
         pair.risk_flags.append("holder concentration unknown")
     if pair.lp_locked_pct is None:
-        pair.score += 5
+        pair.score -= 5
         pair.risk_flags.append("LP lock data unknown")
 
     token = report.get("token") or {}
@@ -96,11 +96,13 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
         pair.score -= 15
         pair.risk_flags.append("mint authority is active")
     elif pair.mint_authority_active is None:
+        pair.score -= 5
         pair.risk_flags.append("mint authority status unknown")
     if pair.freeze_authority_active is True:
         pair.score -= 15
         pair.risk_flags.append("freeze authority is active")
     elif pair.freeze_authority_active is None:
+        pair.score -= 5
         pair.risk_flags.append("freeze authority status unknown")
 
 
