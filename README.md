@@ -7,12 +7,12 @@ Mobile-first Expo app + FastAPI backend for Solana token discovery and **paper t
 - Email registration and login with Argon2 password hashing and expiring JWT bearer tokens.
 - Session tokens stored on mobile using Expo SecureStore.
 - Per-user paper portfolios, balances, positions, settings, and trade-event history.
-- Solana token discovery through DexScreener.
+- Solana token discovery through DexScreener with a 0–100 composite screening score using liquidity, volume, pair age, price momentum, RugCheck risks, reported holder concentration, LP lock coverage, and mint/freeze authorities.
 - Automated paper entries/exits with configurable position sizing, stop-loss, take-profit, and daily loss stop.
 - REST API and mobile dashboard.
 - PostgreSQL support through SQLAlchemy + Alembic migrations; SQLite is supported for local development and temporary demos.
 
-Live trading is deliberately disabled. Token scores and risk flags are screening signals, not a security audit or a promise of performance.
+Live trading is deliberately disabled. The composite score is a rule-based screening heuristic, not a machine-learning prediction or a security audit. RugCheck and market data may be missing, cached, or delayed; missing checks are flagged rather than treated as safe.
 
 ## Backend setup
 
