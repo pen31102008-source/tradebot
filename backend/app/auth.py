@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 
-from .config import settings
+from .config import settings, normalize_database_url
 from .db import Base
 from .db_models import UserRecord
 
@@ -25,6 +25,8 @@ class AuthStore:
     def __init__(self, database_url: str):
         if "://" not in database_url:
             database_url = f"sqlite:///{Path(database_url).resolve().as_posix()}"
+        database_url = normalize_database_url(database_url)
+        database_url = normalize_database_url(database_url)
         options = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {"pool_pre_ping": True}
         self.engine = create_engine(database_url, **options)
         self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
