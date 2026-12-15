@@ -1,7 +1,7 @@
 """Persistent, tenant-isolated database schema."""
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -31,13 +31,15 @@ class Portfolio(Base):
     is_running: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    daily_start_equity_usd: Mapped[float] = mapped_column(Numeric(18, 8), default=50)
+    risk_day: Mapped[object] = mapped_column(Date, default=lambda: datetime.now(timezone.utc).date())
     user: Mapped[UserRecord] = relationship(back_populates="portfolio")
     positions: Mapped[list["Position"]] = relationship(back_populates="portfolio", cascade="all, delete-orphan")
     events: Mapped[list["TradeEvent"]] = relationship(back_populates="portfolio", cascade="all, delete-orphan")
 
 class Position(Base):
     __tablename__ = "positions"
-    __table_args__ = (UniqueConstraint("portfolio_id", "token_address", name="uq_position_portfolio_token"), Index("ix_positions_portfolio_status", "portfolio_id", "status"))
+    __table_args__ = (Index("ix_positions_portfolio_status", "portfolio_id", "status"), Index("ix_positions_portfolio_token", "portfolio_id", "token_address", "status"))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     portfolio_id: Mapped[str] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
     token_address: Mapped[str] = mapped_column(String(64))
