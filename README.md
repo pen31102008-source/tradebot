@@ -74,7 +74,7 @@ The repository now includes a Docker Compose deployment with FastAPI, PostgreSQL
 3. Install Docker Engine and the Docker Compose plugin, then clone this repository on the VPS.
 4. Copy `.env.vps.example` to `.env`. Set `DOMAIN`, a long hex `POSTGRES_PASSWORD`, and a unique random `AUTH_SECRET_KEY` (at least 32 characters). Keep `.env` private and never commit it.
 5. Start the stack from the repository root with `docker compose up -d --build`.
-6. Check `https://YOUR_DOMAIN/health`. PostgreSQL data persists in the `postgres_data` Docker volume; back it up regularly.
+6. Check `https://YOUR_DOMAIN/health`. PostgreSQL data persists in the `postgres_data` Docker volume. Create a compressed backup with `bash scripts/backup-db.sh` and store it off the VPS; the script writes into `backups/`. After pulling updates, run `bash scripts/update-vps.sh`.
 7. Set the mobile app's `EXPO_PUBLIC_API_URL` to `https://YOUR_DOMAIN` before building/running Expo.
 
 Generate secrets on the VPS with `openssl rand -hex 32`. For Telegram, create a bot with @BotFather, fill in the three Telegram variables, redeploy, and register the webhook with Telegram's `setWebhook` endpoint using `https://YOUR_DOMAIN/telegram/webhook` and the same `TELEGRAM_WEBHOOK_SECRET` as `secret_token`.
