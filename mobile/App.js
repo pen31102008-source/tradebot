@@ -158,9 +158,11 @@ export default function App() {
           <Pressable disabled={busy} onPress={() => action('/bot/stop')} style={[s.btn,s.secondary]}><Text style={s.btnText}>■ Стоп</Text></Pressable>
         </View>
         <Text style={s.section}>Новые токены Solana</Text>
-        {pairs.slice(0,15).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol} · {p.name}</Text><Text style={s.muted}>Composite score {p.score} · Liquidity {money(p.liquidity_usd)}</Text></View><Text style={s.price}>{money(p.price_usd)}</Text></View>)}
+        {pairs.slice(0,15).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol} · {p.name}</Text><Text style={s.muted}>Composite score {p.score} · Liquidity {money(p.liquidity_usd)}</Text><Text style={s.muted}>{p.token_age_hours == null ? "Age unknown" : "Age " + p.token_age_hours.toFixed(1) + "h"} · 24h {Number(p.change_24h_pct || 0).toFixed(1)}%</Text>{p.risk_flags?.length ? <Text style={s.error}>{p.risk_flags.slice(0,2).join(" · ")}</Text> : null}</View><Text style={s.price}>{money(p.price_usd)}</Text></View>)}
         <Text style={s.section}>Открытые позиции</Text>
         {(dash?.positions || []).map(p => <View key={p.address} style={s.item}><View style={{flex:1}}><Text style={s.symbol}>{p.symbol}</Text><Text style={s.muted}>Вход {money(p.entry_price)}</Text></View><Text style={s.price}>{money(p.current_price * p.quantity)}</Text></View>)}
+        <Text style={s.section}>История событий</Text>
+        {(dash?.recent_events || []).map(e => <View key={e.id} style={s.item}><Text style={s.muted}>{e.message}</Text></View>)}
         {error ? <Text style={s.error}>{error}</Text> : null}
         <Text style={s.footer}>Симулятор. Рыночные данные могут быть неполными; AI Score не гарантирует безопасность токена или прибыль.</Text>
       </ScrollView>
