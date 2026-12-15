@@ -15,7 +15,7 @@ class Settings(BaseSettings):
         "http://localhost:8081",
         "http://127.0.0.1:8081",
     ]
-    auth_secret_key: str = "insecure-development-secret-change-before-deploy"
+    auth_secret_key: str = ""
     auth_token_expire_minutes: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
