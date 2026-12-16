@@ -164,7 +164,7 @@ export default function App() {
         <Text style={s.section}>История событий</Text>
         {(dash?.recent_events || []).map(e => <View key={e.id} style={s.item}><Text style={s.muted}>{e.message}</Text></View>)}
         {error ? <Text style={s.error}>{error}</Text> : null}
-        <Text style={s.footer}>Симулятор. Рыночные данные могут быть неполными; AI Score не гарантирует безопасность токена или прибыль.</Text>
+        <Text style={s.footer}>Симулятор. Рыночные данные могут быть неполными; Composite Score — эвристическая оценка, а не гарантия безопасности токена или прибыли.</Text>
       </ScrollView>
     </SafeAreaView>
   );
