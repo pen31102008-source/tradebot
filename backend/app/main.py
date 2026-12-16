@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_response, verify_password
 from .config import settings
 from .db import SessionLocal, get_db
-from .db_models import Portfolio, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
+from .db_models import Portfolio, Position, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
 from .market import discover_solana_pairs
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
@@ -190,7 +190,7 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
                 reply = "Код привязки недействителен. Создайте новый код в приложении."
         await telegram_send(chat_id, reply)
     elif text in {"/help", "/commands"}:
-        await telegram_send(chat_id, "Команды PAPER:\\n/status — состояние и PnL\\n/balance — баланс\\n/positions — открытые позиции\\n/market — найденные токены\\n/bot_on — запустить\\n/bot_off — остановить\\n/login — код входа\\nРеальные сделки отключены.")
+        await telegram_send(chat_id, "Команды PAPER:\n/status — состояние и PnL\n/balance — баланс\n/positions — открытые позиции\n/market — найденные токены\n/bot_on — запустить\n/bot_off — остановить\n/login — код входа\nРеальные сделки отключены.")
     elif text in {"/status", "/balance", "/positions", "/market", "/bot_on", "/bot_off"}:
         with SessionLocal.begin() as db:
             link = db.scalar(select(TelegramLink).where(TelegramLink.telegram_user_id == telegram_id))
@@ -211,12 +211,12 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
                 equity = cash + sum(float(p.current_price_usd) * float(p.quantity) for p in positions)
                 pnl = equity - float(portfolio.starting_balance_usd)
                 if text in {"/status", "/balance"}:
-                    reply = f"Режим: PAPER\\nБот: {'работает' if portfolio.is_running else 'остановлен'}\\nДеньги: ${cash:.2f}\\nКапитал: ${equity:.2f}\\nPnL: {pnl:+.2f} USD\\nПозиции: {len(positions)}\\nРеальная торговля: ВЫКЛЮЧЕНА"
+                    reply = f"Режим: PAPER\nБот: {'работает' if portfolio.is_running else 'остановлен'}\nДеньги: ${cash:.2f}\nКапитал: ${equity:.2f}\nPnL: {pnl:+.2f} USD\nПозиции: {len(positions)}\nРеальная торговля: ВЫКЛЮЧЕНА"
                 elif text == "/positions":
-                    reply = "Открытых виртуальных позиций нет." if not positions else "Открытые PAPER-позиции:\\n" + "\\n".join(f"{p.symbol}: ${float(p.invested_usd):.2f}" for p in positions[:10])
+                    reply = "Открытых виртуальных позиций нет." if not positions else "Открытые PAPER-позиции:\n" + "\n".join(f"{p.symbol}: ${float(p.invested_usd):.2f}" for p in positions[:10])
                 else:
                     top = sorted(market_cache, key=lambda pair: pair.score, reverse=True)[:5]
-                    reply = "Сканер пока не нашёл токены." if not top else "Топ токенов:\\n" + "\\n".join(f"{p.symbol}: score {p.score}/100, liquidity ${p.liquidity_usd:,.0f}" for p in top)
+                    reply = "Сканер пока не нашёл токены." if not top else "Топ токенов:\n" + "\n".join(f"{p.symbol}: score {p.score}/100, liquidity ${p.liquidity_usd:,.0f}" for p in top)
         await telegram_send(chat_id, reply)
     elif text == "/login":
         code = secrets.token_urlsafe(32)
