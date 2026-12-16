@@ -422,3 +422,19 @@ def test_rugcheck_holder_data_is_not_validated_without_percentages():
     })
     assert pair.holder_data_available is False
     assert pair.top10_holder_pct is None
+
+
+def test_paper_eligibility_requires_all_safety_evidence():
+    from types import SimpleNamespace
+    from app.market import paper_eligibility_reasons
+
+    safe = SimpleNamespace(
+        liquidity_usd=50000, volume_24h_usd=20000, score=90,
+        risk_blocked=False, price_usd=1.0, rugcheck_score=10,
+        holder_data_available=True, mint_authority_active=False,
+        freeze_authority_active=False, lp_locked_pct=100,
+    )
+    assert paper_eligibility_reasons(safe) == []
+
+    unsafe = SimpleNamespace(**{**safe.__dict__, "mint_authority_active": None})
+    assert "Mint authority активен или неизвестен" in paper_eligibility_reasons(unsafe)
