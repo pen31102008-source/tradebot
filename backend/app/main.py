@@ -189,6 +189,35 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
             else:
                 reply = "Код привязки недействителен. Создайте новый код в приложении."
         await telegram_send(chat_id, reply)
+    elif text in {"/help", "/commands"}:
+        await telegram_send(chat_id, "Команды PAPER:\\n/status — состояние и PnL\\n/balance — баланс\\n/positions — открытые позиции\\n/market — найденные токены\\n/bot_on — запустить\\n/bot_off — остановить\\n/login — код входа\\nРеальные сделки отключены.")
+    elif text in {"/status", "/balance", "/positions", "/market", "/bot_on", "/bot_off"}:
+        with SessionLocal.begin() as db:
+            link = db.scalar(select(TelegramLink).where(TelegramLink.telegram_user_id == telegram_id))
+            portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == link.user_id)) if link else None
+            if portfolio is None:
+                reply = "Сначала привяжите Telegram в приложении."
+            elif text == "/bot_on":
+                portfolio.is_running = True
+                db.add(TradeEvent(portfolio_id=portfolio.id, kind="success", message="Paper bot started from Telegram"))
+                reply = "Paper Trading запущен. Только виртуальные средства."
+            elif text == "/bot_off":
+                portfolio.is_running = False
+                db.add(TradeEvent(portfolio_id=portfolio.id, kind="warning", message="Paper bot stopped from Telegram"))
+                reply = "Paper Trading остановлен."
+            else:
+                positions = db.scalars(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN")).all()
+                cash = float(portfolio.cash_balance_usd)
+                equity = cash + sum(float(p.current_price_usd) * float(p.quantity) for p in positions)
+                pnl = equity - float(portfolio.starting_balance_usd)
+                if text in {"/status", "/balance"}:
+                    reply = f"Режим: PAPER\\nБот: {'работает' if portfolio.is_running else 'остановлен'}\\nДеньги: ${cash:.2f}\\nКапитал: ${equity:.2f}\\nPnL: {pnl:+.2f} USD\\nПозиции: {len(positions)}\\nРеальная торговля: ВЫКЛЮЧЕНА"
+                elif text == "/positions":
+                    reply = "Открытых виртуальных позиций нет." if not positions else "Открытые PAPER-позиции:\\n" + "\\n".join(f"{p.symbol}: ${float(p.invested_usd):.2f}" for p in positions[:10])
+                else:
+                    top = sorted(market_cache, key=lambda pair: pair.score, reverse=True)[:5]
+                    reply = "Сканер пока не нашёл токены." if not top else "Топ токенов:\\n" + "\\n".join(f"{p.symbol}: score {p.score}/100, liquidity ${p.liquidity_usd:,.0f}" for p in top)
+        await telegram_send(chat_id, reply)
     elif text == "/login":
         code = secrets.token_urlsafe(32)
         with SessionLocal.begin() as db:
