@@ -2,7 +2,7 @@ name: Backend and mobile checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/telegram-paper-controls]
   push:
     branches: [main]
 
