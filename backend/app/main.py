@@ -55,12 +55,29 @@ scanner_stats = {
 }
 
 
+TELEGRAM_QUICK_KEYBOARD = {
+    "keyboard": [
+        [{"text": "/status"}, {"text": "/balance"}],
+        [{"text": "/positions"}, {"text": "/market"}],
+        [{"text": "/bot_on"}, {"text": "/bot_off"}],
+        [{"text": "/login"}, {"text": "/help"}],
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+    "input_field_placeholder": "Выберите команду…",
+}
+
+
 async def telegram_send(chat_id: str, message: str):
     if not settings.telegram_bot_token:
         return
     url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
     async with httpx.AsyncClient(timeout=10) as client:
-        response = await client.post(url, json={"chat_id": chat_id, "text": message})
+        response = await client.post(url, json={
+            "chat_id": chat_id,
+            "text": message,
+            "reply_markup": TELEGRAM_QUICK_KEYBOARD,
+        })
         response.raise_for_status()
 
 
@@ -205,6 +222,23 @@ async def register_telegram_webhook():
         result = response.json()
         if not result.get("ok"):
             raise RuntimeError("Telegram webhook registration was rejected")
+        commands_response = await client.post(
+            f"https://api.telegram.org/bot{settings.telegram_bot_token}/setMyCommands",
+            json={"commands": [
+                {"command": "status", "description": "Состояние бота и PnL"},
+                {"command": "balance", "description": "Баланс и капитал"},
+                {"command": "positions", "description": "Открытые позиции"},
+                {"command": "market", "description": "Топ проверенных токенов"},
+                {"command": "bot_on", "description": "Запустить Paper Trading"},
+                {"command": "bot_off", "description": "Остановить Paper Trading"},
+                {"command": "login", "description": "Получить код входа"},
+                {"command": "help", "description": "Список команд"},
+            ]},
+        )
+        commands_response.raise_for_status()
+        commands_result = commands_response.json()
+        if not commands_result.get("ok"):
+            raise RuntimeError("Telegram command menu registration was rejected")
 
 
 @asynccontextmanager
