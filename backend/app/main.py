@@ -19,7 +19,7 @@ from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_
 from .config import settings
 from .db import SessionLocal, get_db
 from .db_models import Portfolio, Position, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
-from .market import discover_solana_pairs
+from .market import discover_solana_pairs, paper_eligibility_reasons
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
 
@@ -80,27 +80,7 @@ async def scanner():
             rejected_by_reason = {}
             eligible = []
             for pair in market_cache:
-                reasons = []
-                if pair.liquidity_usd < 10000:
-                    reasons.append("Низкая ликвидность")
-                if pair.volume_24h_usd < 5000:
-                    reasons.append("Низкий объём за 24 ч")
-                if pair.score < 55:
-                    reasons.append("Score ниже 55")
-                if pair.risk_blocked:
-                    reasons.append("Заблокирован риск-фильтром")
-                if pair.price_usd <= 0:
-                    reasons.append("Нет корректной цены")
-                if pair.rugcheck_score is None:
-                    reasons.append("Нет оценки RugCheck")
-                if not pair.holder_data_available:
-                    reasons.append("Нет данных о держателях")
-                if pair.mint_authority_active is not False:
-                    reasons.append("Mint authority активен или неизвестен")
-                if pair.freeze_authority_active is not False:
-                    reasons.append("Freeze authority активен или неизвестен")
-                if pair.lp_locked_pct is None:
-                    reasons.append("Нет данных о блокировке LP")
+                reasons = paper_eligibility_reasons(pair)
                 if reasons:
                     for reason in reasons:
                         rejected_by_reason[reason] = rejected_by_reason.get(reason, 0) + 1
@@ -323,7 +303,7 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
                 elif text == "/positions":
                     reply = "Открытых виртуальных позиций нет." if not positions else "Открытые PAPER-позиции:\n" + "\n".join(f"{p.symbol}: ${float(p.invested_usd):.2f}" for p in positions[:10])
                 else:
-                    top = sorted(market_cache, key=lambda pair: pair.score, reverse=True)[:5]
+                    top = sorted((pair for pair in market_cache if not paper_eligibility_reasons(pair)), key=lambda pair: pair.score, reverse=True)[:5]
                     reply = "Сканер пока не нашёл токены." if not top else "Топ токенов:\n" + "\n".join(f"{p.symbol}: score {p.score}/100, liquidity ${p.liquidity_usd:,.0f}" for p in top)
         await telegram_send(chat_id, reply)
     elif text == "/login":
