@@ -38,11 +38,12 @@ def _token_price_data(pair_data: dict, mint_address: str) -> tuple[float, float,
     quote = pair_data.get("quoteToken") or {}
     if isinstance(base, dict) and base.get("address") == mint_address:
         changes = pair_data.get("priceChange") or {}
+        momentum_available = changes.get("h1") is not None and changes.get("h24") is not None
         return (
             _number(pair_data.get("priceUsd")),
             _number(changes.get("h1")),
             _number(changes.get("h24")),
-            True,
+            momentum_available,
         )
     if isinstance(quote, dict) and quote.get("address") == mint_address:
         base_price_usd = _number(pair_data.get("priceUsd"))
