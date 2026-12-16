@@ -8,12 +8,12 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: DATABASE_URL
-        value: sqlite:////tmp/trader.db
+        sync: false
       - key: AUTH_SECRET_KEY
         generateValue: true
       - key: AUTH_TOKEN_EXPIRE_MINUTES
