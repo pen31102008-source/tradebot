@@ -32,6 +32,32 @@ def _token_side(pair_data: dict, mint_address: str) -> dict | None:
     return None
 
 
+
+def paper_eligibility_reasons(pair: Pair) -> list[str]:
+    reasons = []
+    if pair.liquidity_usd < 10000:
+        reasons.append("Низкая ликвидность")
+    if pair.volume_24h_usd < 5000:
+        reasons.append("Низкий объём за 24 ч")
+    if pair.score < 55:
+        reasons.append("Score ниже 55")
+    if pair.risk_blocked:
+        reasons.append("Заблокирован риск-фильтром")
+    if pair.price_usd <= 0:
+        reasons.append("Нет корректной цены")
+    if pair.rugcheck_score is None:
+        reasons.append("Нет оценки RugCheck")
+    if not pair.holder_data_available:
+        reasons.append("Нет данных о держателях")
+    if pair.mint_authority_active is not False:
+        reasons.append("Mint authority активен или неизвестен")
+    if pair.freeze_authority_active is not False:
+        reasons.append("Freeze authority активен или неизвестен")
+    if pair.lp_locked_pct is None:
+        reasons.append("Нет данных о блокировке LP")
+    return reasons
+
+
 def _base_score(pair: Pair) -> float:
     liquidity = min(pair.liquidity_usd / 20000, 1) * 20
     volume = min(pair.volume_24h_usd / 100000, 1) * 15
