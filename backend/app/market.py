@@ -32,6 +32,43 @@ def _token_side(pair_data: dict, mint_address: str) -> dict | None:
     return None
 
 
+def _token_price_data(pair_data: dict, mint_address: str) -> tuple[float, float, float, bool]:
+    """Return USD price, 1h/24h changes and whether price momentum is available."""
+    base = pair_data.get("baseToken") or {}
+    quote = pair_data.get("quoteToken") or {}
+    if isinstance(base, dict) and base.get("address") == mint_address:
+        changes = pair_data.get("priceChange") or {}
+        return (
+            _number(pair_data.get("priceUsd")),
+            _number(changes.get("h1")),
+            _number(changes.get("h24")),
+            True,
+        )
+    if isinstance(quote, dict) and quote.get("address") == mint_address:
+        base_price_usd = _number(pair_data.get("priceUsd"))
+        base_price_in_quote = _number(pair_data.get("priceNative"))
+        quote_price_usd = base_price_usd / base_price_in_quote if base_price_in_quote > 0 else 0.0
+        return quote_price_usd, 0.0, 0.0, False
+    return 0.0, 0.0, 0.0, False
+
+
+def _collect_solana_addresses(profiles: list, limit: int, extra_addresses: list[str] | None = None) -> list[str]:
+    profile_addresses = list(dict.fromkeys(
+        profile.get("tokenAddress")
+        for profile in profiles
+        if isinstance(profile, dict)
+        and profile.get("chainId") == "solana"
+        and isinstance(profile.get("tokenAddress"), str)
+        and profile.get("tokenAddress")
+    ))[:max(1, limit)]
+    addresses = list(profile_addresses)
+    seen = set(addresses)
+    for address in (extra_addresses or [])[:100]:
+        if isinstance(address, str) and address and address not in seen:
+            addresses.append(address)
+            seen.add(address)
+    return addresses
+
 
 def paper_eligibility_reasons(pair: Pair) -> list[str]:
     reasons = []
@@ -231,7 +268,7 @@ async def _fetch_token_pairs(
             return []
 
 
-async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
+async def discover_solana_pairs(limit: int = 30, extra_addresses: list[str] | None = None) -> list[Pair]:
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.get("https://api.dexscreener.com/token-profiles/latest/v1")
         response.raise_for_status()
@@ -239,21 +276,14 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
         if not isinstance(profiles, list):
             raise ValueError("DexScreener token profile response is not a list")
 
-        addresses = list(dict.fromkeys(
-            profile.get("tokenAddress")
-            for profile in profiles
-            if isinstance(profile, dict)
-            and profile.get("chainId") == "solana"
-            and isinstance(profile.get("tokenAddress"), str)
-            and profile.get("tokenAddress")
-        ))[:max(1, limit)]
+        addresses = _collect_solana_addresses(profiles, limit, extra_addresses)
 
         semaphore = asyncio.Semaphore(_DEXSCREENER_CONCURRENCY)
         batches = await asyncio.gather(
             *(_fetch_token_pairs(client, semaphore, address) for address in addresses)
         )
 
-        best_by_address: dict[str, Pair] = {}
+        best_by_address: dict[str, tuple[int, Pair]] = {}
         now_ms = datetime.now(timezone.utc).timestamp() * 1000
         for batch in batches:
             for requested_address, item in batch:
@@ -261,12 +291,10 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
                 if token is None:
                     continue
                 try:
-                    price = _number(item.get("priceUsd"))
+                    price, change_1h, change_24h, momentum_available = _token_price_data(item, requested_address)
+                    is_base_side = (item.get("baseToken") or {}).get("address") == requested_address
                     liquidity = _number((item.get("liquidity") or {}).get("usd"))
                     volume = _number((item.get("volume") or {}).get("h24"))
-                    changes = item.get("priceChange") or {}
-                    change_1h = _number(changes.get("h1"))
-                    change_24h = _number(changes.get("h24"))
                     created = _number(item.get("pairCreatedAt"), -1)
                     age_hours = max(0, (now_ms - created) / 3600000) if created > 0 else None
 
@@ -283,6 +311,9 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
                         pair_url=item.get("url"),
                     )
                     pair.score = _base_score(pair)
+                    if not momentum_available:
+                        pair.risk_blocked = True
+                        pair.risk_flags.append("quote-side price momentum unavailable")
                     if liquidity < 10000:
                         pair.risk_flags.append("low liquidity")
                     if volume < 5000:
@@ -296,13 +327,18 @@ async def discover_solana_pairs(limit: int = 30) -> list[Pair]:
                         pair.risk_flags.append("severe 24h price drop")
                         pair.score -= 10
 
+                    priority = 1 if is_base_side else 0
                     previous = best_by_address.get(requested_address)
-                    if previous is None or pair.liquidity_usd > previous.liquidity_usd:
-                        best_by_address[requested_address] = pair
+                    if (
+                        previous is None
+                        or priority > previous[0]
+                        or (priority == previous[0] and pair.liquidity_usd > previous[1].liquidity_usd)
+                    ):
+                        best_by_address[requested_address] = (priority, pair)
                 except (TypeError, ValueError, AttributeError):
                     continue
 
-        results = list(best_by_address.values())
+        results = [selected[1] for selected in best_by_address.values()]
         candidates = sorted(results, key=lambda pair: pair.liquidity_usd, reverse=True)[:12]
         if settings.rugcheck_enabled:
             checked_addresses: set[str] = set()
