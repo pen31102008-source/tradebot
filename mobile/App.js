@@ -3,7 +3,7 @@ import { SafeAreaView, ScrollView, View, Text, TextInput, Pressable, StyleSheet,
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 
-const API = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+const API = (process.env.EXPO_PUBLIC_API_URL || 'https://tradebot-api-production-d93658ed.up.railway.app').replace(/\/$/, '');
 const money = n => '$' + Number(n || 0).toFixed(2);
 
 export default function App() {
