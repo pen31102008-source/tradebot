@@ -36,7 +36,6 @@ scanner_stats = {
     "new_high_score_tokens": 0,
     "paper_buys_last_scan": 0,
     "paper_sells_last_scan": 0,
-    "last_paper_events": [],
     "last_error": None,
 }
 
@@ -129,7 +128,6 @@ async def scanner():
                 "new_high_score_tokens": len(new_pairs),
                 "paper_buys_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_opened" and message.startswith("Paper buy")),
                 "paper_sells_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_closed"),
-                "last_paper_events": [{"kind": kind, "message": message} for _, kind, message in notifications if kind in ("trade_opened", "trade_closed")][-6:],
                 "last_error": None,
             })
         except Exception as exc:
@@ -472,7 +470,7 @@ function setBusy(v){busy=v;document.querySelectorAll('button').forEach(b=>b.disa
 async function api(path,opts={}){const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})};const r=await fetch(path,{...opts,headers});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
 function textNode(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text??'';return e}
 function renderList(id,items,make){const root=$(id);root.replaceChildren();if(!items||!items.length){root.append(textNode('p','muted',id==='market'?'Сканер пока не нашёл токены.':'Пока пусто.'));return}items.forEach(x=>root.append(make(x)))}
-async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.tokens_seen??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);renderList('scanRejections',Object.entries(scan.rejected_by_reason||{}).sort((a,b)=>b[1]-a[1]),entry=>textNode('div','item',entry[0]+' — '+entry[1]));renderList('scanPaperEvents',scan.last_paper_events||[],event=>textNode('div','item',(event.kind==='trade_opened'?'Покупка: ':'Продажа: ')+event.message));showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
+async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.tokens_seen??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);renderList('scanRejections',Object.entries(scan.rejected_by_reason||{}).sort((a,b)=>b[1]-a[1]),entry=>textNode('div','item',entry[0]+' — '+entry[1]));renderList('scanPaperEvents',(d.recent_events||[]).filter(event=>event.kind==='trade').slice(0,6),event=>textNode('div','item',event.message));showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
 renderList('market',(m.pairs||[]).slice(0,20),p=>{const row=textNode('div','item','');const left=textNode('div','','');left.append(textNode('div','symbol',(p.symbol||'TOKEN')+' · '+(p.name||'')),textNode('div','small','Score '+(p.score??'—')+' · Liquidity '+money(p.liquidity_usd)));if(p.risk_flags?.length)left.append(textNode('div','small',p.risk_flags.slice(0,3).join(' · ')));row.append(left,textNode('strong','',money(p.price_usd)));return row});
 renderList('positions',d.positions||[],p=>{const row=textNode('div','item','');row.append(textNode('strong','',p.symbol||'Token'),textNode('span','',money(Number(p.current_price??p.current_price_usd??0)*Number(p.quantity||0))));return row});
 renderList('events',d.recent_events||[],e=>textNode('div','item',e.message||'Event'));
