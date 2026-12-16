@@ -32,9 +32,11 @@ scanner_stats = {
     "tokens_seen": 0,
     "rugcheck_checked": 0,
     "eligible_candidates": 0,
+    "rejected_by_reason": {},
     "new_high_score_tokens": 0,
     "paper_buys_last_scan": 0,
     "paper_sells_last_scan": 0,
+    "last_paper_events": [],
     "last_error": None,
 }
 
@@ -73,14 +75,35 @@ async def scanner():
             market_error = None
             current = {p.address for p in market_cache}
             new_pairs = [p for p in market_cache if p.address not in seen_tokens and p.score >= 80]
-            eligible = [
-                p for p in market_cache
-                if p.liquidity_usd >= 10000 and p.volume_24h_usd >= 5000
-                and p.score >= 55 and not p.risk_blocked and p.price_usd > 0
-                and p.rugcheck_score is not None and p.holder_data_available
-                and p.mint_authority_active is False and p.freeze_authority_active is False
-                and p.lp_locked_pct is not None
-            ]
+            rejected_by_reason = {}
+            eligible = []
+            for pair in market_cache:
+                reasons = []
+                if pair.liquidity_usd < 10000:
+                    reasons.append("Низкая ликвидность")
+                if pair.volume_24h_usd < 5000:
+                    reasons.append("Низкий объём за 24 ч")
+                if pair.score < 55:
+                    reasons.append("Score ниже 55")
+                if pair.risk_blocked:
+                    reasons.append("Заблокирован риск-фильтром")
+                if pair.price_usd <= 0:
+                    reasons.append("Нет корректной цены")
+                if pair.rugcheck_score is None:
+                    reasons.append("Нет оценки RugCheck")
+                if not pair.holder_data_available:
+                    reasons.append("Нет данных о держателях")
+                if pair.mint_authority_active is not False:
+                    reasons.append("Mint authority активен или неизвестен")
+                if pair.freeze_authority_active is not False:
+                    reasons.append("Freeze authority активен или неизвестен")
+                if pair.lp_locked_pct is None:
+                    reasons.append("Нет данных о блокировке LP")
+                if reasons:
+                    for reason in reasons:
+                        rejected_by_reason[reason] = rejected_by_reason.get(reason, 0) + 1
+                else:
+                    eligible.append(pair)
             rugcheck_checked = sum("RugCheck not checked" not in p.risk_flags for p in market_cache)
             notifications = []
             if seen_tokens and new_pairs:
@@ -102,9 +125,11 @@ async def scanner():
                 "tokens_seen": len(market_cache),
                 "rugcheck_checked": rugcheck_checked,
                 "eligible_candidates": len(eligible),
+                "rejected_by_reason": rejected_by_reason,
                 "new_high_score_tokens": len(new_pairs),
                 "paper_buys_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_opened" and message.startswith("Paper buy")),
                 "paper_sells_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_closed"),
+                "last_paper_events": [{"kind": kind, "message": message} for _, kind, message in notifications if kind in ("trade_opened", "trade_closed")][-6:],
                 "last_error": None,
             })
         except Exception as exc:
@@ -432,7 +457,7 @@ button:disabled{opacity:.5;cursor:wait}.secondary{background:#263342;color:var(-
 <div class="hero"><div class="metric"><div class="muted">Капитал</div><div id="equity" class="value">$50.00</div></div><div class="metric"><div class="muted">Прибыль / убыток</div><div id="pnl" class="value">$0.00</div></div><div class="metric"><div class="muted">Открытые позиции</div><div id="positionsCount" class="value">0 / 3</div></div></div>
 <div class="top" style="margin:18px 0 0"><div><span class="muted">Состояние бота: </span><strong id="botState">остановлен</strong></div><span class="tag">ТОЛЬКО ВИРТУАЛЬНЫЕ СРЕДСТВА</span></div>
 <div class="actions"><button id="start" type="button">▶ Запустить</button><button id="stop" class="secondary" type="button">■ Остановить</button><button id="linkTelegram" class="secondary" type="button">Привязать Telegram</button><button id="refresh" class="secondary" type="button">Обновить</button></div><div id="dashError" class="error"></div></div>
-<div class="panel"><h2>Мониторинг сканера</h2><div class="hero"><div class="metric"><div class="muted">Токенов найдено</div><div id="scanTokens" class="value">—</div></div><div class="metric"><div class="muted">Проверено RugCheck</div><div id="scanRug" class="value">—</div></div><div class="metric"><div class="muted">Прошли фильтры</div><div id="scanEligible" class="value">—</div></div></div><div class="item"><span class="muted">Последний цикл</span><strong id="scanTime">Ожидание…</strong></div><div class="item"><span class="muted">Длительность</span><strong id="scanDuration">—</strong></div><div class="item"><span class="muted">Paper buy / sell за цикл</span><strong id="scanTrades">0 / 0</strong></div><div id="scanError" class="error"></div></div>
+<div class="panel"><h2>Мониторинг сканера</h2><div class="hero"><div class="metric"><div class="muted">Токенов найдено</div><div id="scanTokens" class="value">—</div></div><div class="metric"><div class="muted">Проверено RugCheck</div><div id="scanRug" class="value">—</div></div><div class="metric"><div class="muted">Прошли фильтры</div><div id="scanEligible" class="value">—</div></div></div><div class="item"><span class="muted">Последний цикл</span><strong id="scanTime">Ожидание…</strong></div><div class="item"><span class="muted">Длительность</span><strong id="scanDuration">—</strong></div><div class="item"><span class="muted">Paper buy / sell за цикл</span><strong id="scanTrades">0 / 0</strong></div><h3>Причины отклонения токенов</h3><div id="scanRejections"><p class="muted">Ожидание данных…</p></div><h3>Последние Paper-сделки</h3><div id="scanPaperEvents"><p class="muted">Пока сделок нет.</p></div><div id="scanError" class="error"></div></div>
 <div class="panel"><h2>Найденные токены Solana</h2><div id="market"><p class="muted">Загрузка рынка…</p></div></div>
 <div class="panel"><h2>Открытые позиции</h2><div id="positions"><p class="muted">Нет открытых позиций.</p></div></div>
 <div class="panel"><h2>Последние события</h2><div id="events"><p class="muted">Пока нет событий.</p></div></div>
@@ -447,7 +472,7 @@ function setBusy(v){busy=v;document.querySelectorAll('button').forEach(b=>b.disa
 async function api(path,opts={}){const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})};const r=await fetch(path,{...opts,headers});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
 function textNode(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text??'';return e}
 function renderList(id,items,make){const root=$(id);root.replaceChildren();if(!items||!items.length){root.append(textNode('p','muted',id==='market'?'Сканер пока не нашёл токены.':'Пока пусто.'));return}items.forEach(x=>root.append(make(x)))}
-async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.tokens_seen??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
+async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.tokens_seen??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);renderList('scanRejections',Object.entries(scan.rejected_by_reason||{}).sort((a,b)=>b[1]-a[1]),entry=>textNode('div','item',entry[0]+' — '+entry[1]));renderList('scanPaperEvents',scan.last_paper_events||[],event=>textNode('div','item',(event.kind==='trade_opened'?'Покупка: ':'Продажа: ')+event.message));showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
 renderList('market',(m.pairs||[]).slice(0,20),p=>{const row=textNode('div','item','');const left=textNode('div','','');left.append(textNode('div','symbol',(p.symbol||'TOKEN')+' · '+(p.name||'')),textNode('div','small','Score '+(p.score??'—')+' · Liquidity '+money(p.liquidity_usd)));if(p.risk_flags?.length)left.append(textNode('div','small',p.risk_flags.slice(0,3).join(' · ')));row.append(left,textNode('strong','',money(p.price_usd)));return row});
 renderList('positions',d.positions||[],p=>{const row=textNode('div','item','');row.append(textNode('strong','',p.symbol||'Token'),textNode('span','',money(Number(p.current_price??p.current_price_usd??0)*Number(p.quantity||0))));return row});
 renderList('events',d.recent_events||[],e=>textNode('div','item',e.message||'Event'));
