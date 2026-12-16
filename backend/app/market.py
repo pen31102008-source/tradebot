@@ -48,14 +48,14 @@ def _base_score(pair: Pair) -> float:
 
 def _apply_rugcheck(pair: Pair, report: dict) -> None:
     raw_score = report.get("score_normalised", report.get("score_normalized"))
-    pair.rugcheck_score = int(_number(raw_score, -1)) if raw_score is not None else None
-    if pair.rugcheck_score is not None and pair.rugcheck_score >= 0:
-        pair.score += max(0, 100 - min(100, pair.rugcheck_score)) * 0.25
+    parsed_score = _number(raw_score, -1) if raw_score is not None else -1
+    pair.rugcheck_score = int(parsed_score) if 0 <= parsed_score <= 100 else None
+    if pair.rugcheck_score is not None:
+        pair.score += max(0, 100 - pair.rugcheck_score) * 0.25
         if pair.rugcheck_score >= 60:
             pair.risk_blocked = True
             pair.risk_flags.append("RugCheck normalized risk score is high")
     else:
-        pair.rugcheck_score = None
         pair.score += 12.5
         pair.risk_flags.append("RugCheck risk score unavailable")
 
@@ -75,30 +75,31 @@ def _apply_rugcheck(pair: Pair, report: dict) -> None:
 
     holders = report.get("topHolders") or []
     if isinstance(holders, list) and holders:
-        shares = sorted(
-            (_number(holder.get("pct")) for holder in holders if isinstance(holder, dict)),
-            reverse=True,
-        )
-        pair.top10_holder_pct = sum(shares[:10])
-        pair.holder_data_available = True
-        pair.score += max(0, 10 - pair.top10_holder_pct * 0.1)
-        if pair.top10_holder_pct >= 70:
+        shares = [
+            max(0.0, min(100.0, _number(holder.get("pct"), -1)))
+            for holder in holders
+            if isinstance(holder, dict) and holder.get("pct") is not None
+        ]
+        if shares:
+            pair.top10_holder_pct = sum(sorted(shares, reverse=True)[:10])
+            pair.holder_data_available = True
+            pair.score += max(0, 10 - pair.top10_holder_pct * 0.1)
+        if pair.top10_holder_pct is not None and pair.top10_holder_pct >= 70:
             pair.risk_blocked = True
             pair.score -= 20
             pair.risk_flags.append("top 10 holders control at least 70%")
-        elif pair.top10_holder_pct >= 50:
+        elif pair.top10_holder_pct is not None and pair.top10_holder_pct >= 50:
             pair.score -= 14
             pair.risk_flags.append("high top 10 holder concentration")
-        elif pair.top10_holder_pct >= 35:
+        elif pair.top10_holder_pct is not None and pair.top10_holder_pct >= 35:
             pair.score -= 7
             pair.risk_flags.append("moderate holder concentration")
 
     lp_locked = report.get("lpLockedPct")
     if lp_locked is not None:
-        pair.lp_locked_pct = _number(lp_locked, -1)
-        if pair.lp_locked_pct < 0:
-            pair.lp_locked_pct = None
-        else:
+        parsed_lp_locked = _number(lp_locked, -1)
+        pair.lp_locked_pct = max(0.0, min(100.0, parsed_lp_locked)) if parsed_lp_locked >= 0 else None
+        if pair.lp_locked_pct is not None:
             pair.score += max(0, min(10, pair.lp_locked_pct * 0.1))
             if pair.lp_locked_pct < 20:
                 pair.risk_blocked = True
