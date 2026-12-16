@@ -26,7 +26,6 @@ class AuthStore:
         if "://" not in database_url:
             database_url = f"sqlite:///{Path(database_url).resolve().as_posix()}"
         database_url = normalize_database_url(database_url)
-        database_url = normalize_database_url(database_url)
         options = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {"pool_pre_ping": True}
         self.engine = create_engine(database_url, **options)
         self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
