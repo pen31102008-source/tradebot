@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_response, verify_password
@@ -114,21 +114,21 @@ def telegram_exchange(payload: TelegramCode, db: Session = Depends(get_db)):
     if not settings.telegram_bot_token:
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
     code_hash = hashlib.sha256(payload.code.encode()).hexdigest()
-    link = db.scalar(select(TelegramLink).where(TelegramLink.login_code_hash == code_hash))
-    if link is None or link.login_code_expires_at is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired Telegram login code")
-    expires = link.login_code_expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires <= datetime.now(timezone.utc):
-        link.login_code_hash = None
-        link.login_code_expires_at = None
-        db.commit()
-        raise HTTPException(status_code=401, detail="Invalid or expired Telegram login code")
-    user = db.get(UserRecord, link.user_id)
-    link.login_code_hash = None
-    link.login_code_expires_at = None
+    # Consume the login code in one conditional UPDATE so concurrent exchanges
+    # cannot both redeem the same one-time code.
+    user_id = db.execute(
+        update(TelegramLink)
+        .where(
+            TelegramLink.login_code_hash == code_hash,
+            TelegramLink.login_code_expires_at > datetime.now(timezone.utc),
+        )
+        .values(login_code_hash=None, login_code_expires_at=None)
+        .returning(TelegramLink.user_id)
+    ).scalar_one_or_none()
     db.commit()
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired Telegram login code")
+    user = db.get(UserRecord, user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="Account not found")
     return issue_token_response({"id": user.id, "email": user.email, "created_at": user.created_at.isoformat()})
