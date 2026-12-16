@@ -103,7 +103,7 @@ async def scanner():
                         rejected_by_reason[reason] = rejected_by_reason.get(reason, 0) + 1
                 else:
                     eligible.append(pair)
-            rugcheck_checked = sum("RugCheck not checked" not in p.risk_flags for p in market_cache)
+            rugcheck_checked = sum(not any(flag in {"RugCheck not checked", "RugCheck data unavailable"} for flag in p.risk_flags) for p in market_cache)
             notifications = []
             if seen_tokens and new_pairs:
                 with SessionLocal() as db:
