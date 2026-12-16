@@ -6,17 +6,25 @@ services:
     region: frankfurt
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      - key: DATABASE_PATH
-        value: /tmp/trader.db
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: AUTH_TOKEN_EXPIRE_MINUTES
+        value: "30"
       - key: STARTING_BALANCE_USD
         value: "50"
       - key: SCAN_INTERVAL_SECONDS
         value: "30"
       - key: AUTO_PAPER_ENABLED
+        value: "true"
+      - key: CORS_ORIGINS
+        value: "[]"
+      - key: RUGCHECK_ENABLED
         value: "true"
