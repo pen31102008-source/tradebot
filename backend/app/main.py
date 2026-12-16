@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import secrets
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
@@ -23,7 +24,13 @@ from .market import discover_solana_pairs, paper_eligibility_reasons
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
 
-logger = logging.getLogger("uvicorn.error")
+logger = logging.getLogger("tradebot")
+if not logger.handlers:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+    logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 market_cache = []
 market_error = None
@@ -35,7 +42,10 @@ scanner_stats = {
     "cycles_completed": 0,
     "tokens_seen": 0,
     "rugcheck_checked": 0,
+    "rugcheck_requested": 0,
+    "rugcheck_failed": 0,
     "eligible_candidates": 0,
+    "top_candidate_rejections": [],
     "rejected_by_reason": {},
     "new_high_score_tokens": 0,
     "paper_buys_last_scan": 0,
@@ -93,7 +103,29 @@ async def scanner():
                 and pair.address in eligible_addresses
                 and pair.score >= 80
             ]
-            rugcheck_checked = sum(not any(flag in {"RugCheck not checked", "RugCheck data unavailable"} for flag in p.risk_flags) for p in market_cache)
+            rugcheck_checked = sum(
+                not any(flag in {"RugCheck not checked", "RugCheck data unavailable"} for flag in pair.risk_flags)
+                for pair in market_cache
+            )
+            rugcheck_requested = min(len(market_cache), 12) if settings.rugcheck_enabled else 0
+            top_candidate_rejections = []
+            for pair in sorted(market_cache, key=lambda item: item.liquidity_usd, reverse=True)[:12]:
+                reasons = paper_eligibility_reasons(pair)
+                if reasons:
+                    top_candidate_rejections.append({
+                        "symbol": pair.symbol,
+                        "address": pair.address,
+                        "score": pair.score,
+                        "liquidity_usd": pair.liquidity_usd,
+                        "volume_24h_usd": pair.volume_24h_usd,
+                        "rugcheck_score": pair.rugcheck_score,
+                        "top10_holder_pct": pair.top10_holder_pct,
+                        "lp_locked_pct": pair.lp_locked_pct,
+                        "mint_authority_active": pair.mint_authority_active,
+                        "freeze_authority_active": pair.freeze_authority_active,
+                        "risk_flags": pair.risk_flags[:5],
+                        "reasons": reasons,
+                    })
             notifications = []
             if seen_tokens and new_pairs:
                 with SessionLocal() as db:
@@ -112,8 +144,11 @@ async def scanner():
                 "cycles_completed": scanner_stats["cycles_completed"] + 1,
                 "tokens_seen": len(market_cache),
                 "rugcheck_checked": rugcheck_checked,
+                "rugcheck_requested": rugcheck_requested,
+                "rugcheck_failed": max(0, rugcheck_requested - rugcheck_checked),
                 "eligible_candidates": len(eligible),
                 "rejected_by_reason": rejected_by_reason,
+                "top_candidate_rejections": top_candidate_rejections,
                 "new_high_score_tokens": len(new_pairs),
                 "paper_buys_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_opened" and message.startswith("Paper buy")),
                 "paper_sells_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_closed"),
@@ -124,8 +159,11 @@ async def scanner():
                 json.dumps({
                     "tokens_seen": scanner_stats["tokens_seen"],
                     "rugcheck_checked": scanner_stats["rugcheck_checked"],
+                    "rugcheck_requested": scanner_stats["rugcheck_requested"],
+                    "rugcheck_failed": scanner_stats["rugcheck_failed"],
                     "eligible_candidates": scanner_stats["eligible_candidates"],
                     "rejected_by_reason": scanner_stats["rejected_by_reason"],
+                    "top_candidate_rejections": scanner_stats["top_candidate_rejections"],
                     "paper_buys": scanner_stats["paper_buys_last_scan"],
                     "paper_sells": scanner_stats["paper_sells_last_scan"],
                     "duration_ms": scanner_stats["last_scan_duration_ms"],
@@ -458,7 +496,7 @@ button:disabled{opacity:.5;cursor:wait}.secondary{background:#263342;color:var(-
 <div class="hero"><div class="metric"><div class="muted">Капитал</div><div id="equity" class="value">$50.00</div></div><div class="metric"><div class="muted">Прибыль / убыток</div><div id="pnl" class="value">$0.00</div></div><div class="metric"><div class="muted">Открытые позиции</div><div id="positionsCount" class="value">0 / 3</div></div></div>
 <div class="top" style="margin:18px 0 0"><div><span class="muted">Состояние бота: </span><strong id="botState">остановлен</strong></div><span class="tag">ТОЛЬКО ВИРТУАЛЬНЫЕ СРЕДСТВА</span></div>
 <div class="actions"><button id="start" type="button">▶ Запустить</button><button id="stop" class="secondary" type="button">■ Остановить</button><button id="linkTelegram" class="secondary" type="button">Привязать Telegram</button><button id="refresh" class="secondary" type="button">Обновить</button></div><div id="dashError" class="error"></div></div>
-<div class="panel"><h2>Мониторинг сканера</h2><div class="hero"><div class="metric"><div class="muted">Токенов найдено</div><div id="scanTokens" class="value">—</div></div><div class="metric"><div class="muted">Проверено RugCheck</div><div id="scanRug" class="value">—</div></div><div class="metric"><div class="muted">Прошли фильтры</div><div id="scanEligible" class="value">—</div></div></div><div class="item"><span class="muted">Последний цикл</span><strong id="scanTime">Ожидание…</strong></div><div class="item"><span class="muted">Длительность</span><strong id="scanDuration">—</strong></div><div class="item"><span class="muted">Paper buy / sell за цикл</span><strong id="scanTrades">0 / 0</strong></div><h3>Причины отклонения токенов</h3><div id="scanRejections"><p class="muted">Ожидание данных…</p></div><h3>Последние Paper-сделки</h3><div id="scanPaperEvents"><p class="muted">Пока сделок нет.</p></div><div id="scanError" class="error"></div></div>
+<div class="panel"><h2>Мониторинг сканера</h2><div class="hero"><div class="metric"><div class="muted">Токенов найдено</div><div id="scanTokens" class="value">—</div></div><div class="metric"><div class="muted">Проверено RugCheck</div><div id="scanRug" class="value">—</div></div><div class="metric"><div class="muted">Прошли фильтры</div><div id="scanEligible" class="value">—</div></div></div><div class="item"><span class="muted">Последний цикл</span><strong id="scanTime">Ожидание…</strong></div><div class="item"><span class="muted">Длительность</span><strong id="scanDuration">—</strong></div><div class="item"><span class="muted">Paper buy / sell за цикл</span><strong id="scanTrades">0 / 0</strong></div><h3>Причины отклонения токенов</h3><div id="scanRejections"><p class="muted">Ожидание данных…</p></div><h3>Топ отклонённых кандидатов</h3><div id="scanTopRejected"><p class="muted">Ожидание данных…</p></div><h3>Последние Paper-сделки</h3><div id="scanPaperEvents"><p class="muted">Пока сделок нет.</p></div><div id="scanError" class="error"></div></div>
 <div class="panel"><h2>Найденные токены Solana</h2><div id="market"><p class="muted">Загрузка рынка…</p></div></div>
 <div class="panel"><h2>Открытые позиции</h2><div id="positions"><p class="muted">Нет открытых позиций.</p></div></div>
 <div class="panel"><h2>Последние события</h2><div id="events"><p class="muted">Пока нет событий.</p></div></div>
@@ -473,7 +511,7 @@ function setBusy(v){busy=v;document.querySelectorAll('button').forEach(b=>b.disa
 async function api(path,opts={}){const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})};const r=await fetch(path,{...opts,headers});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
 function textNode(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text??'';return e}
 function renderList(id,items,make){const root=$(id);root.replaceChildren();if(!items||!items.length){root.append(textNode('p','muted',id==='market'?'Сканер пока не нашёл токены.':'Пока пусто.'));return}items.forEach(x=>root.append(make(x)))}
-async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.tokens_seen??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);renderList('scanRejections',Object.entries(scan.rejected_by_reason||{}).sort((a,b)=>b[1]-a[1]),entry=>textNode('div','item',entry[0]+' — '+entry[1]));renderList('scanPaperEvents',(d.recent_events||[]).filter(event=>event.kind==='trade').slice(0,6),event=>textNode('div','item',event.message));showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
+async function load(){if(!token)return;showError('dashError','');try{const [d,m,scan]=await Promise.all([api('/dashboard'),api('/market'),api('/scanner/status')]);$('scanTokens').textContent=scan.tokens_seen??0;$('scanRug').textContent=(scan.rugcheck_checked??0)+' / '+(scan.rugcheck_requested??0);$('scanEligible').textContent=scan.eligible_candidates??0;$('scanTime').textContent=scan.last_scan_at?new Date(scan.last_scan_at).toLocaleString():'Ожидание первого цикла';$('scanDuration').textContent=scan.last_scan_duration_ms==null?'—':scan.last_scan_duration_ms+' мс';$('scanTrades').textContent=(scan.paper_buys_last_scan??0)+' / '+(scan.paper_sells_last_scan??0);renderList('scanRejections',Object.entries(scan.rejected_by_reason||{}).sort((a,b)=>b[1]-a[1]),entry=>textNode('div','item',entry[0]+' — '+entry[1]));renderList('scanTopRejected',scan.top_candidate_rejections||[],item=>textNode('div','item',(item.symbol||'TOKEN')+' · score '+item.score+' · '+(item.reasons||[]).join('; ')));renderList('scanPaperEvents',(d.recent_events||[]).filter(event=>event.kind==='trade').slice(0,6),event=>textNode('div','item',event.message));showError('scanError',scan.last_error||scan.market_error||'');$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
 renderList('market',(m.pairs||[]).slice(0,20),p=>{const row=textNode('div','item','');const left=textNode('div','','');left.append(textNode('div','symbol',(p.symbol||'TOKEN')+' · '+(p.name||'')),textNode('div','small','Score '+(p.score??'—')+' · Liquidity '+money(p.liquidity_usd)));if(p.risk_flags?.length)left.append(textNode('div','small',p.risk_flags.slice(0,3).join(' · ')));row.append(left,textNode('strong','',money(p.price_usd)));return row});
 renderList('positions',d.positions||[],p=>{const row=textNode('div','item','');row.append(textNode('strong','',p.symbol||'Token'),textNode('span','',money(Number(p.current_price??p.current_price_usd??0)*Number(p.quantity||0))));return row});
 renderList('events',d.recent_events||[],e=>textNode('div','item',e.message||'Event'));
