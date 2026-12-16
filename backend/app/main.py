@@ -23,7 +23,7 @@ from .market import discover_solana_pairs, paper_eligibility_reasons
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 
 market_cache = []
 market_error = None
