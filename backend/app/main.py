@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import hmac
+import json
+import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -20,6 +22,8 @@ from .db_models import Portfolio, Position, TradeEvent, UserSettings, TelegramLi
 from .market import discover_solana_pairs
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
+
+logger = logging.getLogger(__name__)
 
 market_cache = []
 market_error = None
@@ -130,10 +134,23 @@ async def scanner():
                 "paper_sells_last_scan": sum(1 for _, kind, message in notifications if kind == "trade_closed"),
                 "last_error": None,
             })
+            logger.info(
+                "SCANNER_CYCLE %s",
+                json.dumps({
+                    "tokens_seen": scanner_stats["tokens_seen"],
+                    "rugcheck_checked": scanner_stats["rugcheck_checked"],
+                    "eligible_candidates": scanner_stats["eligible_candidates"],
+                    "rejected_by_reason": scanner_stats["rejected_by_reason"],
+                    "paper_buys": scanner_stats["paper_buys_last_scan"],
+                    "paper_sells": scanner_stats["paper_sells_last_scan"],
+                    "duration_ms": scanner_stats["last_scan_duration_ms"],
+                }, ensure_ascii=False, sort_keys=True),
+            )
         except Exception as exc:
             market_error = str(exc)[:200]
             scanner_stats["last_error"] = market_error
             scanner_stats["last_scan_duration_ms"] = round((time.monotonic() - started) * 1000)
+            logger.exception("SCANNER_CYCLE_FAILED error=%s", market_error)
         await asyncio.sleep(settings.scan_interval_seconds)
 
 
