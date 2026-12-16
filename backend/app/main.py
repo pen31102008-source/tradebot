@@ -64,7 +64,7 @@ async def scanner():
                         pref = db.scalar(select(NotificationPreferences).where(NotificationPreferences.user_id == user_id))
                         if pref and pref.new_tokens:
                             for pair in new_pairs[:5]:
-                                notifications.append((user_id, "new_tokens", f"New Solana token: {pair.symbol} — AI score {pair.score}/100"))
+                                notifications.append((user_id, "new_tokens", f"New Solana token: {pair.symbol} — screening score {pair.score}/100"))
             seen_tokens.update(current)
             with SessionLocal() as db:
                 notifications.extend(process_paper_tick(db, market_cache))
@@ -147,7 +147,7 @@ def telegram_link_code(user: dict = Depends(get_current_user), db: Session = Dep
     if link is None:
         link = TelegramLink(user_id=user["id"])
         db.add(link)
-    code = secrets.token_urlsafe(9)
+    code = secrets.token_urlsafe(32)
     link.linking_code_hash = hashlib.sha256(code.encode()).hexdigest()
     link.linking_code_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
     db.commit()
@@ -190,7 +190,7 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
                 reply = "Код привязки недействителен. Создайте новый код в приложении."
         await telegram_send(chat_id, reply)
     elif text == "/login":
-        code = secrets.token_urlsafe(8)
+        code = secrets.token_urlsafe(32)
         with SessionLocal.begin() as db:
             link = db.scalar(select(TelegramLink).where(TelegramLink.telegram_user_id == telegram_id))
             if link is None:
