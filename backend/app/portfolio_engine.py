@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,7 +45,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
         db.flush()
         open_positions = db.scalars(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN")).all()
         equity = _d(portfolio.cash_balance_usd) + sum((_d(p.current_price_usd) * _d(p.quantity) for p in open_positions), Decimal("0"))
-        today = date.today()
+        today = datetime.now(timezone.utc).date()
         if portfolio.risk_day != today:
             portfolio.risk_day = today
             portfolio.daily_start_equity_usd = equity
