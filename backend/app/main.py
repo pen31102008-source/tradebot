@@ -74,8 +74,30 @@ async def scanner():
         await asyncio.sleep(settings.scan_interval_seconds)
 
 
+async def register_telegram_webhook():
+    if not settings.telegram_bot_token or len(settings.telegram_webhook_secret) < 32:
+        return
+    webhook_url = "https://tradebot-api-production-d93658ed.up.railway.app/telegram/webhook"
+    api_url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/setWebhook"
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.post(api_url, json={
+            "url": webhook_url,
+            "secret_token": settings.telegram_webhook_secret,
+            "allowed_updates": ["message"],
+        })
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError("Telegram webhook registration was rejected")
+
+
 @asynccontextmanager
 async def lifespan(app):
+    try:
+        await register_telegram_webhook()
+    except Exception:
+        # Keep the PAPER API available; webhook registration can be retried on restart.
+        pass
     task = asyncio.create_task(scanner())
     yield
     task.cancel()
