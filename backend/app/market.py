@@ -314,7 +314,7 @@ async def discover_solana_pairs(limit: int = 30, extra_addresses: list[str] | No
                     pair.score = _base_score(pair)
                     if not momentum_available:
                         pair.risk_blocked = True
-                        pair.risk_flags.append("quote-side price momentum unavailable")
+                        pair.risk_flags.append("price momentum data unavailable")
                     if liquidity < 10000:
                         pair.risk_flags.append("low liquidity")
                     if volume < 5000:
