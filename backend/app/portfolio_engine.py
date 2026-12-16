@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -57,7 +57,17 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
             continue
         if not prefs.auto_paper_enabled or len(open_positions) >= prefs.max_open_positions:
             continue
-        open_addresses = {p.token_address for p in open_positions}
+        # Avoid immediately re-entering a token after a stop-loss/take-profit exit.
+        # This cooldown is portfolio-scoped and naturally expires without a cleanup job.
+        cooldown_cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
+        recently_closed = db.scalars(
+            select(Position.token_address).where(
+                Position.portfolio_id == portfolio.id,
+                Position.status == "CLOSED",
+                Position.closed_at >= cooldown_cutoff,
+            )
+        ).all()
+        open_addresses = {p.token_address for p in open_positions} | set(recently_closed)
         amount = _d(portfolio.starting_balance_usd) * _d(prefs.max_position_pct)
         for pair in pairs:
             if (
