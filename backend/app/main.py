@@ -65,7 +65,7 @@ async def deliver_notifications(items: list[tuple[str, str, str]]):
             try:
                 await telegram_send(link.telegram_user_id, message)
             except Exception:
-                continue
+                logger.warning("Telegram notification delivery failed for a linked account")
 
 
 async def scanner():
@@ -77,7 +77,6 @@ async def scanner():
             market_cache = await discover_solana_pairs()
             market_error = None
             current = {p.address for p in market_cache}
-            new_pairs = [p for p in market_cache if p.address not in seen_tokens and p.score >= 80]
             rejected_by_reason = {}
             eligible = []
             for pair in market_cache:
@@ -107,6 +106,13 @@ async def scanner():
                         rejected_by_reason[reason] = rejected_by_reason.get(reason, 0) + 1
                 else:
                     eligible.append(pair)
+            eligible_addresses = {pair.address for pair in eligible}
+            new_pairs = [
+                pair for pair in market_cache
+                if pair.address not in seen_tokens
+                and pair.address in eligible_addresses
+                and pair.score >= 80
+            ]
             rugcheck_checked = sum(not any(flag in {"RugCheck not checked", "RugCheck data unavailable"} for flag in p.risk_flags) for p in market_cache)
             notifications = []
             if seen_tokens and new_pairs:
@@ -120,7 +126,6 @@ async def scanner():
             seen_tokens.update(current)
             with SessionLocal() as db:
                 notifications.extend(process_paper_tick(db, market_cache))
-            await deliver_notifications(notifications)
             scanner_stats.update({
                 "last_scan_at": datetime.now(timezone.utc).isoformat(),
                 "last_scan_duration_ms": round((time.monotonic() - started) * 1000),
@@ -146,6 +151,7 @@ async def scanner():
                     "duration_ms": scanner_stats["last_scan_duration_ms"],
                 }, ensure_ascii=False, sort_keys=True),
             )
+            await deliver_notifications(notifications)
         except Exception as exc:
             market_error = str(exc)[:200]
             scanner_stats["last_error"] = market_error
@@ -176,8 +182,8 @@ async def lifespan(app):
     try:
         await register_telegram_webhook()
     except Exception:
-        # Keep the PAPER API available; webhook registration can be retried on restart.
-        pass
+        # Do not log request details because Telegram API URLs contain the bot token.
+        logger.warning("Telegram webhook registration failed; verify Telegram environment configuration")
     task = asyncio.create_task(scanner())
     yield
     task.cancel()
@@ -386,7 +392,7 @@ def update_settings(payload: UserSettingsUpdate, user: dict = Depends(get_curren
     prefs = db.scalar(select(UserSettings).where(UserSettings.user_id == user["id"]))
     if prefs is None:
         raise HTTPException(status_code=404, detail="User settings not found")
-    for field in payload.model_fields:
+    for field in UserSettingsUpdate.model_fields:
         setattr(prefs, field, getattr(payload, field))
     db.commit()
     return get_settings(user, db)
