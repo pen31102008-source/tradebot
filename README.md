@@ -81,7 +81,11 @@ Generate secrets on the VPS with `openssl rand -hex 32`. For Telegram, create a 
 
 For Telegram webhook registration, run this from a shell where the bot token and webhook secret are set: `curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d "url=https://YOUR_DOMAIN/telegram/webhook" -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"`.
 
-Oracle's Always Free capacity and account eligibility are not guaranteed. The free VM allowance is documented by Oracle, but a free VPS is not a service-level guarantee. The Render Blueprint has been removed from this branch so the repository now points to the VPS deployment path. Render's free-tier limitations are documented in its own service guide: free web services sleep after 15 minutes and local files are ephemeral, while free Postgres expires after 30 days.
+Oracle's Always Free capacity and account eligibility are not guaranteed. The free VM allowance is documented by Oracle, but a free VPS is not a service-level guarantee.
+
+### Render demo deployment
+
+A `render.yaml` Blueprint is included for a low-cost demonstration deployment. It deliberately sets `autoDeploy: false` and requires `DATABASE_URL` to be supplied during the initial Blueprint setup. Use a persistent external PostgreSQL provider such as Neon; do not point this deployment at SQLite on `/tmp`, because Render's local filesystem is ephemeral. The Blueprint generates `AUTH_SECRET_KEY` automatically. Configure `EXPO_PUBLIC_API_URL` in the mobile build with the deployed API URL. Render free web services can sleep after inactivity, so the in-process market scanner is best-effort and is not a 24/7 service. Keep the primary long-running deployment on a VPS with PostgreSQL if continuous scanning is required.
 
 ## Safety and deployment
 
