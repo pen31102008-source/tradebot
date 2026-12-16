@@ -438,3 +438,46 @@ def test_paper_eligibility_requires_all_safety_evidence():
 
     unsafe = SimpleNamespace(**{**safe.__dict__, "mint_authority_active": None})
     assert "Mint authority активен или неизвестен" in paper_eligibility_reasons(unsafe)
+
+
+def test_quote_side_token_price_is_derived_from_price_native():
+    from app.market import _token_price_data
+
+    pair_data = {
+        "baseToken": {"address": "sol-mint", "symbol": "SOL"},
+        "quoteToken": {"address": "quote-mint", "symbol": "QUOTE"},
+        "priceUsd": "100",
+        "priceNative": "50",
+        "priceChange": {"h1": 20, "h24": 40},
+    }
+    price, change_1h, change_24h, momentum_available = _token_price_data(pair_data, "quote-mint")
+    assert price == 2
+    assert change_1h == 0
+    assert change_24h == 0
+    assert momentum_available is False
+
+
+def test_base_side_token_price_uses_dexscreener_usd_price_and_changes():
+    from app.market import _token_price_data
+
+    pair_data = {
+        "baseToken": {"address": "base-mint", "symbol": "BASE"},
+        "quoteToken": {"address": "sol-mint", "symbol": "SOL"},
+        "priceUsd": "0.125",
+        "priceNative": "0.0008",
+        "priceChange": {"h1": 12.5, "h24": 24.0},
+    }
+    assert _token_price_data(pair_data, "base-mint") == (0.125, 12.5, 24.0, True)
+
+
+def test_open_position_mints_are_added_to_market_discovery_addresses():
+    from app.market import _collect_solana_addresses
+
+    profiles = [
+        {"chainId": "solana", "tokenAddress": "profile-mint"},
+        {"chainId": "ethereum", "tokenAddress": "not-solana"},
+        {"chainId": "solana", "tokenAddress": "second-profile-mint"},
+    ]
+    assert _collect_solana_addresses(profiles, 1, ["open-mint", "profile-mint"]) == [
+        "profile-mint", "open-mint"
+    ]
