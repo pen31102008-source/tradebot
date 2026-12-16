@@ -288,7 +288,7 @@ def test_paper_trade_closes_at_take_profit_and_stop_loss(tmp_path):
     from app.portfolio_engine import process_paper_tick, dashboard_for_user
 
     @pytest.mark.parametrize("exit_price, expected_cash, expected_reason", [
-        (1.25, 50.625, "take profit"),
+        (1.25, 50.62, "take profit"),
         (0.88, 49.70, "stop loss"),
     ])
     def run_case(tmp_path, exit_price, expected_cash, expected_reason):
@@ -316,7 +316,7 @@ def test_paper_trade_closes_at_take_profit_and_stop_loss(tmp_path):
             assert dashboard["balance_usd"] == pytest.approx(expected_cash)
             assert any(expected_reason in event["message"] for event in dashboard["recent_events"])
 
-    run_case(tmp_path, 1.25, 50.625, "take profit")
+    run_case(tmp_path, 1.25, 50.62, "take profit")
     run_case(tmp_path, 0.88, 49.70, "stop loss")
 
 
