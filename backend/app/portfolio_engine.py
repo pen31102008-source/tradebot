@@ -1,10 +1,11 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db_models import Portfolio, Position, TradeEvent, UserSettings
+from .market import paper_eligibility_reasons
 
 
 def _d(value) -> Decimal:
@@ -45,7 +46,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
         db.flush()
         open_positions = db.scalars(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN")).all()
         equity = _d(portfolio.cash_balance_usd) + sum((_d(p.current_price_usd) * _d(p.quantity) for p in open_positions), Decimal("0"))
-        today = date.today()
+        today = datetime.now(timezone.utc).date()
         if portfolio.risk_day != today:
             portfolio.risk_day = today
             portfolio.daily_start_equity_usd = equity
@@ -70,19 +71,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
         open_addresses = {p.token_address for p in open_positions} | set(recently_closed)
         amount = _d(portfolio.starting_balance_usd) * _d(prefs.max_position_pct)
         for pair in pairs:
-            if (
-                pair.address in open_addresses
-                or pair.liquidity_usd < 10000
-                or pair.volume_24h_usd < 5000
-                or pair.score < 55
-                or pair.risk_blocked
-                or pair.price_usd <= 0
-                or pair.rugcheck_score is None
-                or not pair.holder_data_available
-                or pair.mint_authority_active is not False
-                or pair.freeze_authority_active is not False
-                or pair.lp_locked_pct is None
-            ):
+            if pair.address in open_addresses or paper_eligibility_reasons(pair):
                 continue
             if _d(portfolio.cash_balance_usd) < amount:
                 break

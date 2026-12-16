@@ -341,3 +341,100 @@ def test_paper_engine_rejects_tokens_with_unknown_safety_data(tmp_path):
             dashboard = dashboard_for_user(db, user["id"])
             assert dashboard["positions"] == []
             assert dashboard["balance_usd"] == 50
+
+
+def test_dexscreener_pair_uses_requested_mint_on_quote_side():
+    from app.market import _token_side
+
+    pair_data = {
+        "baseToken": {"address": "wrapped-sol", "symbol": "SOL", "name": "Solana"},
+        "quoteToken": {"address": "requested-mint", "symbol": "TEST", "name": "Test Token"},
+    }
+    assert _token_side(pair_data, "requested-mint") == pair_data["quoteToken"]
+    assert _token_side(pair_data, "other-mint") is None
+
+
+def test_rugcheck_full_report_is_enriched_with_summary_fields():
+    import asyncio
+    from app.market import _RUGCHECK_CACHE, _rugcheck_report
+
+    class FakeResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        async def get(self, url, params=None):
+            if url.endswith("/report"):
+                return FakeResponse(200, {
+                    "mint": "merge-test-mint",
+                    "token": {"mintAuthority": None, "freezeAuthority": None},
+                    "topHolders": [{"pct": 12.5}],
+                })
+            if url.endswith("/report/summary"):
+                return FakeResponse(200, {
+                    "score_normalised": 18,
+                    "lpLockedPct": 95,
+                    "risks": [],
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    _RUGCHECK_CACHE.pop("merge-test-mint", None)
+    report = asyncio.run(_rugcheck_report(FakeClient(), "merge-test-mint"))
+    assert report is not None
+    assert report["topHolders"] == [{"pct": 12.5}]
+    assert report["score_normalised"] == 18
+    assert report["lpLockedPct"] == 95
+    _RUGCHECK_CACHE.pop("merge-test-mint", None)
+
+
+def test_rugcheck_high_normalized_risk_score_blocks_candidate():
+    from app.market import _apply_rugcheck
+    from app.models import Pair
+
+    pair = Pair(address="risky-mint", symbol="RISK", name="Risky", price_usd=1, score=55)
+    _apply_rugcheck(pair, {
+        "score_normalised": 72,
+        "topHolders": [{"pct": 10}],
+        "lpLockedPct": 100,
+        "token": {"mintAuthority": None, "freezeAuthority": None},
+        "risks": [],
+    })
+    assert pair.rugcheck_score == 72
+    assert pair.risk_blocked is True
+    assert "RugCheck normalized risk score is high" in pair.risk_flags
+
+
+def test_rugcheck_holder_data_is_not_validated_without_percentages():
+    from app.market import _apply_rugcheck
+    from app.models import Pair
+
+    pair = Pair(address="unknown-mint", symbol="UNK", name="Unknown", price_usd=1, score=55)
+    _apply_rugcheck(pair, {
+        "score_normalised": 10,
+        "topHolders": [{"owner": "holder-without-pct"}],
+        "lpLockedPct": 100,
+        "token": {"mintAuthority": None, "freezeAuthority": None},
+        "risks": [],
+    })
+    assert pair.holder_data_available is False
+    assert pair.top10_holder_pct is None
+
+
+def test_paper_eligibility_requires_all_safety_evidence():
+    from types import SimpleNamespace
+    from app.market import paper_eligibility_reasons
+
+    safe = SimpleNamespace(
+        liquidity_usd=50000, volume_24h_usd=20000, score=90,
+        risk_blocked=False, price_usd=1.0, rugcheck_score=10,
+        holder_data_available=True, mint_authority_active=False,
+        freeze_authority_active=False, lp_locked_pct=100,
+    )
+    assert paper_eligibility_reasons(safe) == []
+
+    unsafe = SimpleNamespace(**{**safe.__dict__, "mint_authority_active": None})
+    assert "Mint authority активен или неизвестен" in paper_eligibility_reasons(unsafe)
