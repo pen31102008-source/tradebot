@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -341,3 +342,79 @@ def get_settings(user: dict = Depends(get_current_user), db: Session = Depends(g
         "auto_paper_enabled": prefs.auto_paper_enabled if prefs else settings.auto_paper_enabled,
         "live_trading_enabled": False,
     }
+
+
+
+WEB_APP_HTML = r"""<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090d12"><title>Meme Trader — Paper Trading</title>
+<style>
+:root{color-scheme:dark;--bg:#090d12;--panel:#131b24;--line:#263342;--muted:#82909e;--text:#f4f7fa;--lime:#b6f36b;--red:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#1a2a27 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,Segoe UI,sans-serif}
+main{width:min(980px,100%);margin:auto;padding:28px 18px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+.kicker{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.14em}.brand{font-size:30px;font-weight:850;letter-spacing:-.04em}
+.panel{background:rgba(19,27,36,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}
+h2{font-size:18px;margin:0 0 14px}h3{font-size:15px;margin:0 0 8px;color:var(--muted)}
+input{width:100%;padding:14px;margin:7px 0;border-radius:11px;border:1px solid var(--line);background:#0d141c;color:var(--text);font:inherit}
+button,.button{border:0;border-radius:11px;padding:13px 17px;background:var(--lime);color:#101710;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:disabled{opacity:.5;cursor:wait}.secondary{background:#263342;color:var(--text)}.danger{background:#49272c;color:#ffd9dc}
+.switch{background:transparent;color:var(--lime);padding:10px 0}.muted{color:var(--muted)}.error{color:var(--red);white-space:pre-wrap;margin-top:12px}
+.hero{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.metric{background:#0d141c;border:1px solid var(--line);border-radius:13px;padding:16px}
+.value{font-size:28px;font-weight:850;letter-spacing:-.04em}.positive{color:var(--lime)}.actions{display:flex;gap:10px;flex-wrap:wrap}
+.item{display:flex;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #263342}.item:last-child{border:0}
+.symbol{font-weight:800}.small{font-size:12px;color:var(--muted)}.tag{font-size:11px;color:var(--lime);border:1px solid #45613a;border-radius:30px;padding:3px 8px}
+.hidden{display:none!important}.foot{font-size:11px;color:#657381;text-align:center;margin-top:25px}
+@media(max-width:620px){main{padding:18px 12px}.hero{grid-template-columns:1fr}.brand{font-size:25px}.panel{padding:16px}}
+</style></head>
+<body><main>
+<header class="top"><div><div class="kicker">SOLANA · PAPER TRADING</div><div class="brand">Meme Trader</div></div><span class="tag">LIVE TRADING OFF</span></header>
+<section id="auth" class="panel">
+<h2 id="authTitle">Вход в аккаунт</h2><p class="muted">Персональный демо-портфель с виртуальным стартовым балансом $50.</p>
+<form id="authForm"><input id="email" type="email" autocomplete="email" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль (от 12 символов)" minlength="12" required><button id="authSubmit" type="submit">Войти</button></form>
+<button id="modeSwitch" class="switch" type="button">Нет аккаунта? Создать</button>
+<div style="height:1px;background:#263342;margin:12px 0"></div>
+<h3>Вход через Telegram</h3><input id="tgCode" placeholder="Одноразовый код из Telegram /login" autocomplete="one-time-code"><button id="tgLogin" class="secondary" type="button">Войти через Telegram</button>
+<div id="authError" class="error"></div></section>
+<section id="dashboard" class="hidden">
+<div class="panel"><div class="top"><div><div class="kicker">ВАШ ПОРТФЕЛЬ</div><h2 style="margin:5px 0 0">Paper Trading</h2></div><button id="logout" class="secondary" type="button">Выйти</button></div>
+<div class="hero"><div class="metric"><div class="muted">Капитал</div><div id="equity" class="value">$50.00</div></div><div class="metric"><div class="muted">Прибыль / убыток</div><div id="pnl" class="value">$0.00</div></div><div class="metric"><div class="muted">Открытые позиции</div><div id="positionsCount" class="value">0 / 3</div></div></div>
+<div class="top" style="margin:18px 0 0"><div><span class="muted">Состояние бота: </span><strong id="botState">остановлен</strong></div><span class="tag">ТОЛЬКО ВИРТУАЛЬНЫЕ СРЕДСТВА</span></div>
+<div class="actions"><button id="start" type="button">▶ Запустить</button><button id="stop" class="secondary" type="button">■ Остановить</button><button id="linkTelegram" class="secondary" type="button">Привязать Telegram</button><button id="refresh" class="secondary" type="button">Обновить</button></div><div id="dashError" class="error"></div></div>
+<div class="panel"><h2>Найденные токены Solana</h2><div id="market"><p class="muted">Загрузка рынка…</p></div></div>
+<div class="panel"><h2>Открытые позиции</h2><div id="positions"><p class="muted">Нет открытых позиций.</p></div></div>
+<div class="panel"><h2>Последние события</h2><div id="events"><p class="muted">Пока нет событий.</p></div></div>
+</section>
+<p class="foot">Демо-режим. Реальные сделки и переводы отключены. Оценка токенов эвристическая и не гарантирует безопасность или прибыль.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem('mt_token');let registerMode=false;let busy=false;
+function money(n){return '$'+Number(n||0).toFixed(2)}
+function showError(id,msg){$(id).textContent=msg||''}
+function setBusy(v){busy=v;document.querySelectorAll('button').forEach(b=>b.disabled=v)}
+async function api(path,opts={}){const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})};const r=await fetch(path,{...opts,headers});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
+function textNode(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text??'';return e}
+function renderList(id,items,make){const root=$(id);root.replaceChildren();if(!items||!items.length){root.append(textNode('p','muted',id==='market'?'Сканер пока не нашёл токены.':'Пока пусто.'));return}items.forEach(x=>root.append(make(x)))}
+async function load(){if(!token)return;showError('dashError','');try{const [d,m]=await Promise.all([api('/dashboard'),api('/market')]);$('equity').textContent=money(d.equity_usd??50);$('pnl').textContent=money(d.pnl_usd);$('pnl').className='value '+(Number(d.pnl_usd||0)>=0?'positive':'');$('positionsCount').textContent=(d.positions||[]).length+' / 3';$('botState').textContent=d.bot_running?'работает':'остановлен';
+renderList('market',(m.pairs||[]).slice(0,20),p=>{const row=textNode('div','item','');const left=textNode('div','','');left.append(textNode('div','symbol',(p.symbol||'TOKEN')+' · '+(p.name||'')),textNode('div','small','Score '+(p.score??'—')+' · Liquidity '+money(p.liquidity_usd)));if(p.risk_flags?.length)left.append(textNode('div','small',p.risk_flags.slice(0,3).join(' · ')));row.append(left,textNode('strong','',money(p.price_usd)));return row});
+renderList('positions',d.positions||[],p=>{const row=textNode('div','item','');row.append(textNode('strong','',p.symbol||'Token'),textNode('span','',money(Number(p.current_price||0)*Number(p.quantity||0))));return row});
+renderList('events',d.recent_events||[],e=>textNode('div','item','',e.message||'Event'));
+if(m.error)showError('dashError','Рынок: '+m.error);
+}catch(e){showError('dashError',e.message);if(/401|unauthorized/i.test(e.message)){token=null;sessionStorage.removeItem('mt_token');showAuth()}}}
+function showAuth(){$('auth').classList.remove('hidden');$('dashboard').classList.add('hidden')}
+function showDashboard(){$('auth').classList.add('hidden');$('dashboard').classList.remove('hidden')}
+$('authForm').addEventListener('submit',async e=>{e.preventDefault();setBusy(true);showError('authError','');try{const d=await api(registerMode?'/auth/register':'/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value.trim(),password:$('password').value})});token=d.access_token;sessionStorage.setItem('mt_token',token);$('password').value='';showDashboard();await load()}catch(e){showError('authError',e.message)}finally{setBusy(false)}});
+$('modeSwitch').onclick=()=>{registerMode=!registerMode;$('authTitle').textContent=registerMode?'Создать аккаунт':'Вход в аккаунт';$('authSubmit').textContent=registerMode?'Зарегистрироваться':'Войти';$('modeSwitch').textContent=registerMode?'Уже есть аккаунт? Войти':'Нет аккаунта? Создать';$('password').placeholder=registerMode?'Пароль (от 12 символов)':'Пароль'};
+$('tgLogin').onclick=async()=>{setBusy(true);try{const d=await api('/auth/telegram/exchange',{method:'POST',body:JSON.stringify({code:$('tgCode').value.trim()})});token=d.access_token;sessionStorage.setItem('mt_token',token);$('tgCode').value='';showDashboard();await load()}catch(e){showError('authError',e.message)}finally{setBusy(false)}};
+async function botAction(path){setBusy(true);try{await api(path,{method:'POST'});await load()}catch(e){showError('dashError',e.message)}finally{setBusy(false)}}
+$('start').onclick=()=>botAction('/bot/start');$('stop').onclick=()=>botAction('/bot/stop');$('refresh').onclick=()=>load();
+$('logout').onclick=()=>{token=null;sessionStorage.removeItem('mt_token');showAuth()};
+$('linkTelegram').onclick=async()=>{setBusy(true);try{const d=await api('/telegram/link-code',{method:'POST'});window.location.href=d.bot_url}catch(e){showError('dashError',e.message)}finally{setBusy(false)}};
+if(token){showDashboard();load()}else showAuth();
+</script></body></html>"""
+
+
+@app.get("/app", response_class=HTMLResponse)
+def web_dashboard():
+    return HTMLResponse(WEB_APP_HTML)
