@@ -276,3 +276,72 @@ def test_paper_engine_skips_hard_blocked_token(tmp_path):
         assert notifications == []
         assert dashboard["positions"] == []
         assert dashboard["balance_usd"] == 50
+
+
+
+def test_paper_trade_closes_at_take_profit_and_stop_loss(tmp_path):
+    from types import SimpleNamespace
+    import pytest
+    from sqlalchemy import select
+    from app.auth import AuthStore
+    from app.db_models import Portfolio, Position
+    from app.portfolio_engine import process_paper_tick, dashboard_for_user
+
+    @pytest.mark.parametrize("exit_price, expected_cash, expected_reason", [
+        (1.25, 50.625, "take profit"),
+        (0.88, 49.70, "stop loss"),
+    ])
+    def run_case(tmp_path, exit_price, expected_cash, expected_reason):
+        store = AuthStore(str(tmp_path / f"exit-{exit_price}.db"))
+        user = store.create_user(f"exit-{exit_price}@example.com", "exit-test-password")
+        pair = SimpleNamespace(
+            address="mint-exit", symbol="EXIT", price_usd=1.0,
+            liquidity_usd=50000, volume_24h_usd=20000, score=90,
+            risk_blocked=False, rugcheck_score=10, holder_data_available=True,
+            mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+        )
+        with store.sessions() as db:
+            portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == user["id"]))
+            portfolio.is_running = True
+            db.commit()
+            opened = process_paper_tick(db, [pair])
+            assert any(item[1] == "trade_opened" for item in opened)
+            position = db.scalar(select(Position).where(Position.portfolio_id == portfolio.id, Position.status == "OPEN"))
+            assert position is not None
+            pair.price_usd = exit_price
+            closed = process_paper_tick(db, [pair])
+            assert any(item[1] == "trade_closed" for item in closed)
+            dashboard = dashboard_for_user(db, user["id"])
+            assert dashboard["positions"] == []
+            assert dashboard["balance_usd"] == pytest.approx(expected_cash)
+            assert any(expected_reason in event["message"] for event in dashboard["recent_events"])
+
+    run_case(tmp_path, 1.25, 50.625, "take profit")
+    run_case(tmp_path, 0.88, 49.70, "stop loss")
+
+
+def test_paper_engine_rejects_tokens_with_unknown_safety_data(tmp_path):
+    from types import SimpleNamespace
+    from sqlalchemy import select
+    from app.auth import AuthStore
+    from app.db_models import Portfolio
+    from app.portfolio_engine import process_paper_tick, dashboard_for_user
+
+    store = AuthStore(str(tmp_path / "unknown-safety.db"))
+    user = store.create_user("unknown-safety@example.com", "unknown-safety-password")
+    with store.sessions() as db:
+        portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == user["id"]))
+        portfolio.is_running = True
+        db.commit()
+        base = dict(
+            address="uncertain-mint", symbol="UNC", price_usd=1.0,
+            liquidity_usd=50000, volume_24h_usd=20000, score=90,
+            risk_blocked=False, rugcheck_score=10, holder_data_available=True,
+            mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+        )
+        for field in ("rugcheck_score", "mint_authority_active", "freeze_authority_active", "lp_locked_pct"):
+            candidate = SimpleNamespace(**{**base, field: None})
+            assert process_paper_tick(db, [candidate]) == []
+            dashboard = dashboard_for_user(db, user["id"])
+            assert dashboard["positions"] == []
+            assert dashboard["balance_usd"] == 50
