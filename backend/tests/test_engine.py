@@ -126,14 +126,14 @@ def test_two_users_get_separate_paper_portfolios(tmp_path):
             portfolio.is_running = True
         db.commit()
 
-    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90, rugcheck_score=10, holder_data_available=True, risk_blocked=False, mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100)
+    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90, rugcheck_score=10, holder_data_available=True, risk_blocked=False, mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100, token_age_hours=8, change_1h_pct=3, change_24h_pct=12, buys_1h=20, sells_1h=10)
     with store.sessions() as db:
         notifications = process_paper_tick(db, [pair])
         assert len([n for n in notifications if n[1] == "trade_opened"]) == 2
         first_dash = dashboard_for_user(db, first["id"])
         second_dash = dashboard_for_user(db, second["id"])
-        assert first_dash["balance_usd"] == 47.5
-        assert second_dash["balance_usd"] == 47.5
+        assert first_dash["balance_usd"] == 47.48
+        assert second_dash["balance_usd"] == 47.48
         assert len(first_dash["positions"]) == 1
         assert len(second_dash["positions"]) == 1
         first_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == first["id"]))
@@ -271,6 +271,8 @@ def test_paper_engine_skips_hard_blocked_token(tmp_path):
             liquidity_usd=50000, volume_24h_usd=20000, score=95,
             risk_blocked=True, rugcheck_score=5, holder_data_available=True,
             mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+            token_age_hours=8, change_1h_pct=3, change_24h_pct=12,
+            buys_1h=20, sells_1h=10,
         )
         notifications = process_paper_tick(db, [risky_pair])
         dashboard = dashboard_for_user(db, user["id"])
@@ -281,8 +283,8 @@ def test_paper_engine_skips_hard_blocked_token(tmp_path):
 
 
 @pytest.mark.parametrize("exit_price, expected_cash, expected_reason", [
-    (1.25, 50.62, "take profit"),
-    (0.88, 49.70, "stop loss"),
+    (1.25, 50.53, "take profit"),
+    (0.88, 49.63, "stop loss"),
 ])
 def test_paper_trade_closes_at_take_profit_and_stop_loss(tmp_path, exit_price, expected_cash, expected_reason):
     from types import SimpleNamespace
@@ -298,6 +300,8 @@ def test_paper_trade_closes_at_take_profit_and_stop_loss(tmp_path, exit_price, e
         liquidity_usd=50000, volume_24h_usd=20000, score=90,
         risk_blocked=False, rugcheck_score=10, holder_data_available=True,
         mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+            token_age_hours=8, change_1h_pct=3, change_24h_pct=12,
+            buys_1h=20, sells_1h=10,
     )
     with store.sessions() as db:
         portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == user["id"]))
@@ -334,6 +338,8 @@ def test_paper_engine_rejects_tokens_with_unknown_safety_data(tmp_path):
             liquidity_usd=50000, volume_24h_usd=20000, score=90,
             risk_blocked=False, rugcheck_score=10, holder_data_available=True,
             mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+            token_age_hours=8, change_1h_pct=3, change_24h_pct=12,
+            buys_1h=20, sells_1h=10,
         )
         for field in ("rugcheck_score", "mint_authority_active", "freeze_authority_active", "lp_locked_pct"):
             candidate = SimpleNamespace(**{**base, field: None})
@@ -433,6 +439,8 @@ def test_paper_eligibility_requires_all_safety_evidence():
         risk_blocked=False, price_usd=1.0, rugcheck_score=10,
         holder_data_available=True, mint_authority_active=False,
         freeze_authority_active=False, lp_locked_pct=100,
+            token_age_hours=8, change_1h_pct=3, change_24h_pct=12,
+            buys_1h=20, sells_1h=10,
     )
     assert paper_eligibility_reasons(safe) == []
 
@@ -481,3 +489,43 @@ def test_open_position_mints_are_added_to_market_discovery_addresses():
     assert _collect_solana_addresses(profiles, 1, ["open-mint", "profile-mint"]) == [
         "profile-mint", "open-mint"
     ]
+
+
+def test_paper_entry_gate_requires_fresh_momentum_and_buy_pressure():
+    from types import SimpleNamespace
+    from app.market import paper_entry_reasons
+
+    safe = SimpleNamespace(
+        address="safe-mint", symbol="SAFE", price_usd=1.0,
+        liquidity_usd=50000, volume_24h_usd=30000, score=90,
+        rugcheck_score=10, holder_data_available=True, risk_blocked=False,
+        mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+        token_age_hours=8, change_1h_pct=3, change_24h_pct=12,
+        buys_1h=20, sells_1h=10,
+    )
+    assert paper_entry_reasons(safe) == []
+
+    overheated = SimpleNamespace(**{**safe.__dict__, "change_1h_pct": 24, "change_24h_pct": 90})
+    reasons = paper_entry_reasons(overheated)
+    assert "Нет умеренного положительного импульса за 1 ч" in reasons
+    assert "Суточный импульс слабый или перегретый" in reasons
+
+    sell_pressure = SimpleNamespace(**{**safe.__dict__, "buys_1h": 8, "sells_1h": 12})
+    assert "Покупки за 1 ч не подтверждают спрос" in paper_entry_reasons(sell_pressure)
+
+
+def test_paper_entry_gate_rejects_missing_market_confirmation():
+    from types import SimpleNamespace
+    from app.market import paper_entry_reasons
+
+    incomplete = SimpleNamespace(
+        address="missing-mint", symbol="MISS", price_usd=1.0,
+        liquidity_usd=50000, volume_24h_usd=30000, score=90,
+        rugcheck_score=10, holder_data_available=True, risk_blocked=False,
+        mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100,
+        token_age_hours=None, change_1h_pct=0, change_24h_pct=0,
+        buys_1h=0, sells_1h=0,
+    )
+    reasons = paper_entry_reasons(incomplete)
+    assert "Токен слишком новый или возраст неизвестен" in reasons
+    assert "Покупки за 1 ч не подтверждают спрос" in reasons

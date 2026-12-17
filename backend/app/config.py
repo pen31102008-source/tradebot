@@ -7,7 +7,9 @@ class Settings(BaseSettings):
     daily_loss_limit_pct: float = 0.10
     stop_loss_pct: float = 0.12
     take_profit_pct: float = 0.25
-    scan_interval_seconds: int = 30
+    scan_interval_seconds: int = 15
+    paper_fee_bps: int = 60
+    paper_slippage_bps: int = 100
     auto_paper_enabled: bool = True
     database_path: str = "./trader.db"
     database_url: str = "sqlite:///./trader.db"
