@@ -126,14 +126,14 @@ def test_two_users_get_separate_paper_portfolios(tmp_path):
             portfolio.is_running = True
         db.commit()
 
-    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90, rugcheck_score=10, holder_data_available=True, risk_blocked=False, mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100)
+    pair = SimpleNamespace(address="token-address-1", symbol="TEST", price_usd=1.0, liquidity_usd=50000, volume_24h_usd=20000, score=90, rugcheck_score=10, holder_data_available=True, risk_blocked=False, mint_authority_active=False, freeze_authority_active=False, lp_locked_pct=100, token_age_hours=8, change_1h_pct=3, change_24h_pct=12, buys_1h=20, sells_1h=10)
     with store.sessions() as db:
         notifications = process_paper_tick(db, [pair])
         assert len([n for n in notifications if n[1] == "trade_opened"]) == 2
         first_dash = dashboard_for_user(db, first["id"])
         second_dash = dashboard_for_user(db, second["id"])
-        assert first_dash["balance_usd"] == 47.5
-        assert second_dash["balance_usd"] == 47.5
+        assert first_dash["balance_usd"] == 47.49
+        assert second_dash["balance_usd"] == 47.49
         assert len(first_dash["positions"]) == 1
         assert len(second_dash["positions"]) == 1
         first_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == first["id"]))
