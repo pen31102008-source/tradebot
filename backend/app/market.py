@@ -96,6 +96,34 @@ def paper_eligibility_reasons(pair: Pair) -> list[str]:
     return reasons
 
 
+
+def paper_entry_reasons(pair: Pair) -> list[str]:
+    """Conservative entry gate; missing momentum/flow data is a rejection, not a pass."""
+    reasons = paper_eligibility_reasons(pair)
+    age = getattr(pair, "token_age_hours", None)
+    if age is None or age < 2:
+        reasons.append("Токен слишком новый или возраст неизвестен")
+    change_1h = _number(getattr(pair, "change_1h_pct", None), -999)
+    change_24h = _number(getattr(pair, "change_24h_pct", None), -999)
+    if not 0.5 <= change_1h <= 12:
+        reasons.append("Нет умеренного положительного импульса за 1 ч")
+    if not -5 <= change_24h <= 45:
+        reasons.append("Суточный импульс слабый или перегретый")
+    buys_1h = getattr(pair, "buys_1h", None)
+    sells_1h = getattr(pair, "sells_1h", None)
+    if buys_1h is None or sells_1h is None or buys_1h < 5 or buys_1h <= sells_1h:
+        reasons.append("Покупки за 1 ч не подтверждают спрос")
+    if pair.liquidity_usd < 20000:
+        reasons.append("Для входа нужна ликвидность от $20 000")
+    if pair.volume_24h_usd < 10000:
+        reasons.append("Для входа нужен суточный объём от $10 000")
+    if pair.liquidity_usd > 0 and pair.volume_24h_usd / pair.liquidity_usd < 0.25:
+        reasons.append("Недостаточный оборот относительно ликвидности")
+    if pair.score < 65:
+        reasons.append("Итоговый score ниже 65")
+    return list(dict.fromkeys(reasons))
+
+
 def _base_score(pair: Pair) -> float:
     liquidity = min(pair.liquidity_usd / 20000, 1) * 20
     volume = min(pair.volume_24h_usd / 100000, 1) * 15
@@ -308,6 +336,10 @@ async def discover_solana_pairs(limit: int = 30, extra_addresses: list[str] | No
                         volume_24h_usd=volume,
                         change_1h_pct=change_1h,
                         change_24h_pct=change_24h,
+                        buys_1h=int(_number(((item.get("txns") or {}).get("h1") or {}).get("buys"))),
+                        sells_1h=int(_number(((item.get("txns") or {}).get("h1") or {}).get("sells"))),
+                        buys_24h=int(_number(((item.get("txns") or {}).get("h24") or {}).get("buys"))),
+                        sells_24h=int(_number(((item.get("txns") or {}).get("h24") or {}).get("sells"))),
                         token_age_hours=round(age_hours, 2) if age_hours is not None else None,
                         pair_url=item.get("url"),
                     )
