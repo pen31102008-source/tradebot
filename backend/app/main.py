@@ -20,7 +20,7 @@ from .auth import auth_store, ensure_auth_secret, get_current_user, issue_token_
 from .config import settings
 from .db import SessionLocal, get_db
 from .db_models import Portfolio, Position, TradeEvent, UserSettings, TelegramLink, NotificationPreferences, UserRecord
-from .market import discover_solana_pairs, paper_eligibility_reasons
+from .market import discover_solana_pairs, paper_entry_reasons
 from .portfolio_engine import dashboard_for_user, process_paper_tick
 from .schemas import Credentials, TelegramCode, UserSettingsUpdate, NotificationPreferencesUpdate
 
@@ -116,7 +116,7 @@ async def scanner():
             rejected_by_reason = {}
             eligible = []
             for pair in market_cache:
-                reasons = paper_eligibility_reasons(pair)
+                reasons = paper_entry_reasons(pair)
                 if reasons:
                     for reason in reasons:
                         rejected_by_reason[reason] = rejected_by_reason.get(reason, 0) + 1
@@ -137,7 +137,7 @@ async def scanner():
             rugcheck_requested = min(len(market_cache), 12) if settings.rugcheck_enabled else 0
             top_candidate_rejections = []
             for pair in sorted(market_cache, key=lambda item: item.liquidity_usd, reverse=True)[:12]:
-                reasons = paper_eligibility_reasons(pair)
+                reasons = paper_entry_reasons(pair)
                 if reasons:
                     top_candidate_rejections.append({
                         "symbol": pair.symbol,
@@ -387,7 +387,7 @@ async def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str | 
                 elif text == "/positions":
                     reply = "Открытых виртуальных позиций нет." if not positions else "Открытые PAPER-позиции:\n" + "\n".join(f"{p.symbol}: ${float(p.invested_usd):.2f}" for p in positions[:10])
                 else:
-                    top = sorted((pair for pair in market_cache if not paper_eligibility_reasons(pair)), key=lambda pair: pair.score, reverse=True)[:5]
+                    top = sorted((pair for pair in market_cache if not paper_entry_reasons(pair)), key=lambda pair: pair.score, reverse=True)[:5]
                     reply = "Сканер пока не нашёл токены." if not top else "Топ токенов:\n" + "\n".join(f"{p.symbol}: score {p.score}/100, liquidity ${p.liquidity_usd:,.0f}" for p in top)
         await telegram_send(chat_id, reply)
     elif text == "/login":
