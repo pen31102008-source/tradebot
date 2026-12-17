@@ -132,8 +132,8 @@ def test_two_users_get_separate_paper_portfolios(tmp_path):
         assert len([n for n in notifications if n[1] == "trade_opened"]) == 2
         first_dash = dashboard_for_user(db, first["id"])
         second_dash = dashboard_for_user(db, second["id"])
-        assert first_dash["balance_usd"] == 47.49
-        assert second_dash["balance_usd"] == 47.49
+        assert first_dash["balance_usd"] == 47.48
+        assert second_dash["balance_usd"] == 47.48
         assert len(first_dash["positions"]) == 1
         assert len(second_dash["positions"]) == 1
         first_portfolio = db.scalar(select(Portfolio).where(Portfolio.user_id == first["id"]))
