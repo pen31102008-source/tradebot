@@ -51,7 +51,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
                 position.status = "CLOSED"
                 position.closed_at = datetime.now(timezone.utc)
                 exit_reason = "stop loss" if change <= -_d(prefs.stop_loss_pct) else "take profit"
-                message = f"Paper exit {position.symbol}: {exit_reason}; net proceeds after estimated fees/slippage \${float(proceeds):.4f}"
+                message = f"Paper exit {position.symbol}: {exit_reason}; net proceeds after estimated fees/slippage ${float(proceeds):.4f}"
                 _event(db, portfolio.id, "trade", message, position.token_address, proceeds)
                 notifications.append((portfolio.user_id, "trade_closed", message))
                 notifications.append((portfolio.user_id, "stop_loss_take_profit", message))
@@ -91,7 +91,7 @@ def process_paper_tick(db: Session, pairs: list) -> list[tuple[str, str, str]]:
             quantity = amount * (Decimal("1") - slippage) / price
             portfolio.cash_balance_usd = _d(portfolio.cash_balance_usd) - amount - entry_fee
             db.add(Position(portfolio_id=portfolio.id, token_address=pair.address, symbol=pair.symbol, entry_price_usd=price, current_price_usd=price, quantity=quantity, invested_usd=amount, status="OPEN"))
-            message = f"Paper buy {pair.symbol} for \${float(amount):.2f}; estimated entry costs \${float(entry_fee + amount * slippage):.4f}"
+            message = f"Paper buy {pair.symbol} for ${float(amount):.2f}; estimated entry costs ${float(entry_fee + amount * slippage):.4f}"
             _event(db, portfolio.id, "trade", message, pair.address, amount)
             notifications.append((portfolio.user_id, "trade_opened", message))
             break
